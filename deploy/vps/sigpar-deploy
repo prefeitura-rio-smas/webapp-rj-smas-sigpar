@@ -27,7 +27,12 @@ if ! sudo -u "$user" /usr/local/bin/sigpar-deploy-inner "$env" "$tag"; then
 fi
 
 sudo /usr/bin/systemctl restart "$svc"
-sleep 3
+for _ in $(seq 1 30); do
+  if curl -fsS "http://127.0.0.1:$port/health" >/dev/null; then
+    break
+  fi
+  sleep 1
+done
 
 if ! curl -fsS "http://127.0.0.1:$port/health" >/dev/null; then
   echo "health falhou; rollback" >&2
