@@ -1,13 +1,18 @@
 name: Deploy production
 
 on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
   push:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
-      tag:
-        description: "Tag da release (ex.: v1.0.0)"
-        required: true
+      ref:
+        description: "Ref/SHA/tag para deploy manual (default: main)"
+        required: false
+        default: "main"
 
 concurrency:
   group: deploy-production
@@ -19,13 +24,38 @@ permissions:
 
 jobs:
   release:
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
+      ref: ${{ steps.meta.outputs.ref }}
     steps:
+      - id: meta
+        env:
+          EVENT: ${{ github.event_name }}
+          WR_SHA: ${{ github.event.workflow_run.head_sha }}
+          DISPATCH_REF: ${{ inputs.ref }}
+        run: |
+          if [ "$EVENT" = "workflow_run" ]; then
+            ref="$WR_SHA"
+          elif [ "$EVENT" = "push" ]; then
+            ref="$GITHUB_SHA"
+          else
+            ref="${DISPATCH_REF:-main}"
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.meta.outputs.ref }}
+          fetch-depth: 0
       - id: tag
-        run: echo "tag=${{ inputs.tag || github.ref_name }}" >> "$GITHUB_OUTPUT"
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            tag="$GITHUB_REF_NAME"
+          else
+            tag="prod-$(git rev-parse --short=12 HEAD)"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - name: Build API asset
         run: |
           TAG="${{ steps.tag.outputs.tag }}"
@@ -36,11 +66,17 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${{ steps.tag.outputs.tag }}"
+          TARGET=$(git rev-parse HEAD)
+          ARGS=()
+          case "$TAG" in
+            prod-*) ARGS+=(--prerelease --latest=false) ;;
+          esac
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "sigpar-api-$TAG.tar.gz" "sigpar-api-$TAG.tar.gz.sha256" --clobber
           else
             gh release create "$TAG" "sigpar-api-$TAG.tar.gz" "sigpar-api-$TAG.tar.gz.sha256" \
-              --title "$TAG" --notes "production ${GITHUB_SHA}" --target "$GITHUB_SHA"
+              --title "$TAG" --notes "production $(git rev-parse --short=12 HEAD)" \
+              --target "$TARGET" "${ARGS[@]}"
           fi
 
   frontend:
@@ -49,6 +85,8 @@ jobs:
     environment: production
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release.outputs.ref }}
       - uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ vars.SIGPAR_WIF_PROVIDER }}
@@ -77,7 +115,6 @@ jobs:
   smoke:
     needs: [api, frontend]
     runs-on: ubuntu-latest
-    environment: production
     steps:
       - name: Health e frontend
         run: |

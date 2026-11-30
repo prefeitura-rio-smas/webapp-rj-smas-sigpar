@@ -22,6 +22,7 @@ Documento base: `docs/governanca-dados.md` (F-D6)
 - `licenca_medica`: Admin-only; API/PDF/tela/Sheet mascarados (F-D5 mínimo).
 - F-D5 produção: deploy direto na VPS em 2026-11-26 (`sigpar-deploy-inner production v0.2.0`), via break-glass de admin; environment `production` não aprovado e run 45485818588 cancelado; backup pré-deploy, migração, health e frontend validados.
 - F-D2/F-D7: release `v0.2.1` deployada em 2026-11-26 (`sigpar-deploy-inner production v0.2.1`), via break-glass; CI verde; headers/validação e healthcheck ativos; run `45891802657` cancelado.
+- CD automático: merge na `main` → CI → `Deploy production` (`workflow_run`) → release `prod-<sha12>` → environment `production` (revisores/self-review/bypass) → frontend/API/smoke; `v*` permanece hotfix; staging no push da branch.
 
 ## Assinaturas
 
@@ -39,3 +40,4 @@ Documento base: `docs/governanca-dados.md` (F-D6)
 3. Confirmação do Meireles/Vitor na access review.
 4. [x] Deploy da release `v0.2.0` em produção — concluído em 2026-11-26 via break-glass, fora do gate do environment; registrar a retrospectiva no F-D6.
 5. [x] Deploy da release `v0.2.1` (F-D2/F-D7) em produção — concluído em 2026-11-26 via break-glass; CI verde, uptime e healthcheck ativos.
+6. [x] CD automático habilitado em 2026-11-26: merge/CI na `main` inicia o deploy; environment `production` mantém aprovação; `v*` hotfix.

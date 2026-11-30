@@ -32,6 +32,8 @@ duplicidade e escalar um incidente sem expor dados pessoais.
    permissão, sessão expirada (401), usuário inativo (403).
 7. **Operação**: `/health`, backup 03:15, uptime GitHub, healthcheck local,
    rollback e canal de incidente.
+8. **Deploy**: merge na `main` → CI → `Deploy production` → aprovação do
+   environment → frontend/API/smoke; tag `v*` é hotfix; staging no push.
 
 ## Checklist de aceite
 

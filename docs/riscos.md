@@ -21,3 +21,6 @@ implementação mínima da máscara de saúde. O aceite formal do data owner/DPO
 fica registrado em `docs/governanca-aprovacao.md` (pendente de assinatura).
 R9 registra o deploy de produção de 2026-11-26 feito por break-glass, com
 backup pré-deploy, health e rollback; a retrospectiva entra no F-D6.
+O CD automático de 2026-11-26 usa `workflow_run` (só CI verde), release
+`prod-<sha12>`, environment `production` e smoke; o break-glass permanece para
+emergência.

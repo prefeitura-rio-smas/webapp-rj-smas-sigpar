@@ -48,6 +48,17 @@ sudo journalctl -u sigpar-api -n 80 --no-pager
 - [ ] `sigpar-healthcheck.service` passa (API + backup < 26h).
 - [ ] Run `Deploy production`/`Deploy staging` verde; rollback anotado.
 
+## Deploy normal (automático)
+
+1. PR para `main`; CI verde; aprovação; merge.
+2. CI da `main` verde dispara `Deploy production` (`workflow_run`), que cria a release `prod-<sha12>`.
+3. O environment `production` pede aprovação (revisores; self-review bloqueado; admin bypass).
+4. `frontend` e `api` deployam; `smoke` valida `/health` e `sigpar.web.app`.
+5. Hotfix: tag `v*` manual cai no mesmo workflow/environment.
+6. Staging: push em `staging` dispara `Deploy staging` (release `staging-<sha>`).
+
+Se o CI falhar, o deploy de produção não roda.
+
 ## Rollback do cutover F-D4
 
 ```bash
@@ -59,14 +70,15 @@ systemctl daemon-reload && systemctl start sigpar-api
 # DB antigo continua em /root/sigpar/db/sigpar.sqlite
 ```
 
-## Deploy de frontend (atual)
+## Deploy de frontend (manual)
+
+No fluxo normal o frontend deploya junto no `Deploy production`/`Deploy staging`
+(WIF + `firebase deploy --only hosting:<target>`). Para publicar manualmente:
 
 ```bash
 cd /root/sigpar
 python3 deploy/deploy_hosting.py "mensagem"
 ```
-
-No CI/CD: WIF + `firebase deploy --only hosting:<target>`.
 
 ## Migrações
 
@@ -108,9 +120,18 @@ backlog do F-D5.
 
 ## Rollback de deploy
 
-- Release anterior: `sigpar-deploy production <tag-anterior>` (F-D4).
-- Migração: restaurar backup pré-deploy; validar; subir release compatível.
-- Frontend: republicar a release anterior no Firebase Hosting.
+- Release automática `prod-<sha12>`/hotfix `v*`: o wrapper já faz health e, se falhar,
+  volta o symlink. Manual:
+  ```bash
+  ls /opt/sigpar/prod/releases
+  sudo -u sigpar-prod /usr/local/bin/sigpar-deploy-inner rollback production /opt/sigpar/prod/releases/<anterior>
+  sudo systemctl restart sigpar-api
+  curl -fsS https://sigpar.152.53.195.232.nip.io/health
+  ```
+- Backup pré-deploy: `/opt/sigpar/prod/backups/pre-<tag>-*.sqlite.gz` (restaurar
+  só se houver migração incompatível).
+- Frontend: `firebase hosting:rollback` (release anterior) ou redeploy do commit anterior.
+- Hotfix: criar tag `v*` a partir do commit anterior; o workflow pede o environment.
 
 ## Treinamento
 

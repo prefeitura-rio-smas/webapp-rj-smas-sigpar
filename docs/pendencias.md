@@ -74,6 +74,7 @@
 - [ ] F-D6 assinaturas: data owner/DPO, Meireles/Vitor
 - [x] F-D2: testes de contrato/segurança, headers e cobertura (90% total; job API 84,5%; gate 75%)
 - [x] F-D7: uptime GitHub + healthcheck local (units instaladas, timer ativo) + monitoração/runbook/treinamento
+- [x] CD automático: merge na `main` → CI → `Deploy production` (`workflow_run`, só CI verde) → release `prod-<sha12>` → environment `production` → frontend/API/smoke; `v*` hotfix; staging idempotente
 - [ ] Backlog F-D5: backup binário criptografado/offsite, CSP/SRI, rate limit, version history do Sheet
 
 ## Pós-MVP

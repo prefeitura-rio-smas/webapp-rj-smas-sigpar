@@ -32,10 +32,15 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${{ steps.tag.outputs.tag }}"
-          gh release create "$TAG" "sigpar-api-$TAG.tar.gz" "sigpar-api-$TAG.tar.gz.sha256" \
-            --prerelease --title "$TAG" --notes "staging ${GITHUB_SHA}" --target "$GITHUB_SHA"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "sigpar-api-$TAG.tar.gz" "sigpar-api-$TAG.tar.gz.sha256" --clobber
+          else
+            gh release create "$TAG" "sigpar-api-$TAG.tar.gz" "sigpar-api-$TAG.tar.gz.sha256" \
+              --prerelease --title "$TAG" --notes "staging ${GITHUB_SHA}" --target "$GITHUB_SHA"
+          fi
 
   frontend:
+    needs: release
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

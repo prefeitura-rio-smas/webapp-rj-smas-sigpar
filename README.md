@@ -63,7 +63,7 @@ F1 — fundação (concluída):
 - DB staging sintético em `/var/lib/sigpar/staging/staging.sqlite` (5 unidades, 2 admins).
 - Release layout: `/opt/sigpar-staging/{releases,current}`; Chromium compartilhado em `/opt/sigpar/chromium`.
 - Deploy VPS: `deploy/vps/sigpar-deploy` + inner + sudoers + SSH usuários `sigpar-deploy-staging`/`prod`.
-- Workflows: `deploy-staging.yml` e `deploy-production.yml` (este último entra na F-D4).
+- Workflows: `deploy-staging.yml` (push `staging`) e `deploy-production.yml` (automático após CI na `main`; `v*` para hotfix).
 
 **F-D6 — governança (documentação concluída; assinaturas pendentes)**
 
@@ -71,7 +71,7 @@ F1 — fundação (concluída):
 - Documentos: `governanca-dados`, `acesso-revisao`, `catalogo-dados`, `incidentes`, `riscos`, `governanca-aprovacao`.
 - Retenção: 5 anos lançamentos/audit; 90 dias logs; 30 dias binário (backlog); 12 meses Sheet.
 - Backup em **systemd timer 03:15 BRT**; Sheet com `licenca_medica=Restrito` (1.237 linhas).
-- Pendente: assinatura data owner/DPO e Meireles/Vitor. Release `v0.2.0` deployada em produção em 2026-11-26 via break-glass (run 45485818588 cancelado).
+- Pendente: assinatura data owner/DPO e Meireles/Vitor. Produção em `v0.2.1`; CD automático após merge/CI na `main`, com aprovação do environment.
 
 **F-D5 mínimo — dado de saúde (concluído)**
 
@@ -99,11 +99,16 @@ F1 — fundação (concluída):
 - Frontend `sigpar.web.app` republicado a partir da `main`; `/health` e `/me` validados.
 - Backup (`/usr/local/bin/sigpar-backup`, timer 03:15 BRT) re-apontado para o novo DB/release.
 - Rollback disponível: unit antiga em `/etc/systemd/system/sigpar-api.service.bak-*` + DB antigo em `/root/sigpar/db/sigpar.sqlite`.
-- Workflow `deploy-production.yml` pronto para releases `v*` com environment `production`.
+- Workflow `deploy-production.yml`: auto após CI na `main` (release `prod-<sha12>`); `v*` manual para hotfix; environment `production` com aprovação.
+
+**CD — deploy automático (concluído)**
+
+- Merge na `main` → CI → `Deploy production` (`workflow_run` só com CI verde) → release `prod-<sha12>` → environment `production` (aprovação) → frontend/API/smoke.
+- `v*` continua hotfix manual; `staging` deploya no push da branch `staging`.
+- Rollback: backup pré-deploy + symlink anterior; ver `docs/runbook.md`.
 
 **Próximas fases**
 
-- **F-D5 produção**: `v0.2.1` deployada em 2026-11-26 via break-glass (sem aprovação do environment); máscara no app live.
 - **F-D6 assinaturas**: data owner/DPO + Meireles/Vitor.
 - **Backlog F-D5**: binário criptografado/offsite, CSP/SRI, rate limit, version history do Sheet.
 

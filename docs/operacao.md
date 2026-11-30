@@ -51,12 +51,17 @@ python3 deploy/deploy_hosting.py "mensagem do release"
 No CI/CD a autenticação é via **Workload Identity Federation** (sem chave).
 Localmente, o script usa a conta definida em `SIGPAR_FIREBASE_ACCOUNT`.
 
-## Deploy da API
+## Deploy (CI/CD)
 
-Via release/tag (workflow `deploy-production.yml`) ou break-glass na VPS:
+- **Produção**: merge na `main` → CI → `Deploy production` (`workflow_run`, só com
+  CI verde) → release `prod-<sha12>` → aprovação do environment `production` →
+  frontend/API/smoke.
+- **Hotfix**: tag `v*` manual → mesmo workflow/environment.
+- **Staging**: push em `staging` → `Deploy staging`.
+- **Manual/break-glass**:
 
 ```bash
-sudo -u sigpar-prod /usr/local/bin/sigpar-deploy-inner production v0.2.0
+sudo -u sigpar-prod /usr/local/bin/sigpar-deploy-inner production <tag>
 sudo systemctl restart sigpar-api
 curl -s https://sigpar.152.53.195.232.nip.io/health
 ```
