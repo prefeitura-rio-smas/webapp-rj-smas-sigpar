@@ -1,0 +1,60 @@
+name: Supersede production deploys
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Apenas listar os runs que seriam cancelados"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  actions: write
+
+jobs:
+  cancel-stale:
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Cancel older waiting/pending Deploy production runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          WR_SHA: ${{ github.event.workflow_run.head_sha }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          case "$EVENT" in
+            workflow_run) target="$WR_SHA" ;;
+            *) target="$GITHUB_SHA" ;;
+          esac
+          echo "event=$EVENT target_sha=$target dry_run=${DRY_RUN:-false}"
+          gh api "repos/$REPO/actions/workflows/deploy-production.yml/runs?per_page=100" \
+            --jq '.workflow_runs[] | [.id, .status, .head_sha, .created_at, .html_url] | @tsv' |
+          while IFS=$'\t' read -r run_id status sha created url; do
+            case "$status" in
+              waiting|pending|queued|requested|action_required) ;;
+              *) continue ;;
+            esac
+            if [ "$sha" = "$target" ]; then
+              echo "skip (current sha): run=$run_id status=$status sha=$sha"
+              continue
+            fi
+            if [ "${DRY_RUN:-false}" = "true" ]; then
+              echo "would cancel: run=$run_id status=$status sha=$sha created=$created $url"
+              continue
+            fi
+            echo "cancelling stale run: run=$run_id status=$status sha=$sha created=$created $url"
+            if ! gh api -X POST "repos/$REPO/actions/runs/$run_id/cancel" >/dev/null; then
+              echo "warning: failed to cancel run=$run_id (maybe already finished)"
+            fi
+          done
