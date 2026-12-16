@@ -9,7 +9,7 @@
     body { background:#f4f7fb; color:#1f2937; }
     .topbar { background:#193257; color:#fff; border-bottom:4px solid #0d6efd; }
     .topbar .brand { display:flex; align-items:center; gap:12px; }
-    .brand-logo { width:38px; height:38px; border-radius:8px; background:#fff; color:#193257; display:grid; place-items:center; font-weight:800; }
+    .brand-logo { height:44px; width:auto; background:transparent; object-fit:contain; display:block; }
     .card { border-radius:10px; box-shadow:0 4px 18px rgba(25,50,87,.08); border:0; margin-bottom:16px; }
     .card-header { background:#eef2f7; color:#193257; font-weight:700; }
     .section-title { color:#193257; font-weight:700; border-left:4px solid #0d6efd; padding-left:8px; margin:18px 0 8px; }
@@ -22,13 +22,17 @@
     .sticky-actions { position:sticky; bottom:0; background:#fff; border-top:1px solid #e2e8f0; padding:12px; z-index:5; }
     .table thead th { position:sticky; top:0; background:#eef2f7; z-index:2; }
     .hidden { display:none !important; }
+    .site-footer { margin-top: 24px; background: transparent; }
+    .footer-image { display:block; width:100%; height:auto; margin:0 auto; }
+    .footer-bar { background:#193257; color:#fff; border-top:4px solid #0d6efd; padding:12px 0; text-align:center; font-size:.85rem; }
   </style>
 </head>
 <body>
   <nav class="topbar py-2 mb-3">
     <div class="container d-flex justify-content-between align-items-center">
       <div class="brand">
-        <div class="brand-logo">S</div>
+        <img class="brand-logo" src="/assets/rio-prefeitura-assistencia-social-branco.png" alt="Prefeitura do Rio - Assistência Social">
+        <img class="brand-logo" src="/assets/logo-negativo.png" alt="SIGPAR">
         <div>
           <div class="fw-bold">SIGPAR-SMAS</div>
           <div class="small opacity-75">Sistema Integrado de Gestão e Monitoramento de Parcerias</div>
@@ -226,6 +230,13 @@
       </div>
     </div>
   </main>
+
+  <footer class="site-footer">
+    <img class="footer-image" src="/assets/1mC5uHmAkEq-mP4pHCLrVuRdLG_3Hb3YH.png" alt="">
+    <div class="footer-bar">
+      <div class="container">SIGPAR-SMAS — Sistema Integrado de Gestão e Monitoramento de Parcerias</div>
+    </div>
+  </footer>
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
