@@ -59,6 +59,18 @@ sudo journalctl -u sigpar-api -n 80 --no-pager
 
 Se o CI falhar, o deploy de produção não roda.
 
+### Fila de deploy de produção
+
+- Um run em `waiting` (aguardando aprovação do environment `production`) ocupa o grupo de concorrência `deploy-production` e bloqueia runs novos.
+- O workflow `Supersede production deploys` roda a cada CI verde na `main` (e em tag `v*` / dispatch manual) e cancela runs antigos de `Deploy production` em `waiting`/`pending` cujo `head_sha` não é o SHA alvo. Runs `in_progress` não são interrompidos.
+- Diagnóstico manual:
+  ```bash
+  gh run list --workflow deploy-production.yml --limit 10
+  gh run cancel <run-id>          # destrava a fila (run antigo)
+  gh workflow run deploy-production-supersede.yml -f dry_run=true  # simular limpeza
+  ```
+- Aprovação do deploy (environment `production`): revisores `leonebar`, `meirelesleonardo` e `dantasfvitor`; self-review bloqueado; bypass de admin habilitado (`dantasfvitor` é `write`, sem bypass).
+
 ## Rollback do cutover F-D4
 
 ```bash
