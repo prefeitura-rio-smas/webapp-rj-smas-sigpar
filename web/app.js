@@ -8,6 +8,8 @@ const firebaseConfig = {
   appId: "1:1073163291626:web:3a7c9e9c31f62d57b50093"
 };
 
+const DEV_LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
+
 const API_BASE = location.hostname.startsWith("sigpar-staging.")
   ? "https://sigpar-staging.152.53.195.232.nip.io"
   : (location.hostname.endsWith(".web.app") || location.hostname.endsWith(".firebaseapp.com"))
@@ -20,7 +22,8 @@ const state = {
   detail: null,
   editId: null,
   lastPdf: null,
-  temLanches: false
+  temLanches: false,
+  ultimaConsulta: {}
 };
 
 const $ = (id) => document.getElementById(id);
@@ -33,11 +36,22 @@ const num = (v) => {
   const n = Number(String(v).replace(",", "."));
   return Number.isFinite(n) ? n : null;
 };
+const pct = (v, casas = 2) => (v === null || v === undefined || !Number.isFinite(v)) ? "—" : `${v.toFixed(casas)}%`;
+const razao = (exec, prev) => (prev !== null && prev > 0 && exec !== null) ? (exec / prev) * 100 : null;
+const mesCurto = (v) => String(v || "").slice(0, 7).replace(/^(\d{4})-(\d{2})$/, "$2/$1");
 
-firebase.initializeApp(firebaseConfig);
-const auth = firebase.auth();
+let auth = null;
+if (!DEV_LOCAL && typeof firebase !== "undefined") {
+  try {
+    firebase.initializeApp(firebaseConfig);
+    auth = firebase.auth();
+  } catch (e) {
+    console.warn("Firebase indisponível; seguindo sem autenticação.", e);
+  }
+}
 
 function setStatus(msg) { $("statusMsg").textContent = msg || ""; }
+function setConsultaStatus(msg) { $("consultaStatus").textContent = msg || ""; }
 function setFormStatus(msg, erro = false) {
   const el = $("formStatus");
   el.textContent = msg || "";
@@ -45,10 +59,10 @@ function setFormStatus(msg, erro = false) {
 }
 
 async function api(path, options = {}) {
-  const user = auth.currentUser;
-  if (!user) throw new Error("não autenticado");
-  const token = await user.getIdToken(true);
-  const headers = { ...(options.headers || {}), Authorization: "Bearer " + token };
+  const headers = { ...(options.headers || {}) };
+  if (auth?.currentUser) {
+    headers.Authorization = "Bearer " + await auth.currentUser.getIdToken(true);
+  }
   const resp = await fetch(API_BASE + path, { ...options, headers });
   const text = await resp.text();
   let data = null;
@@ -71,18 +85,20 @@ async function apiJson(path, options = {}) {
 
 async function baixarPdf(id) {
   try {
-    const user = auth.currentUser;
-    if (!user) return;
-    const token = await user.getIdToken(true);
-    const resp = await fetch(`${API_BASE}/lancamentos/${id}/pdf`, {
-      headers: { Authorization: "Bearer " + token }
-    });
+    const headers = {};
+    if (auth?.currentUser) {
+      headers.Authorization = "Bearer " + await auth.currentUser.getIdToken(true);
+    }
+    const resp = await fetch(`${API_BASE}/lancamentos/${id}/pdf`, { headers });
     if (!resp.ok) throw new Error("HTTP " + resp.status);
     const blob = await resp.blob();
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `Relatorio_${id}.pdf`;
+    let nome = `Relatorio_${id}.pdf`;
+    const linha = (state.ultimosResultados || []).find((r) => r.id === id);
+    if (linha?.legacy_id) nome = `Relatorio_${linha.legacy_id}.pdf`;
+    a.download = nome;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -94,18 +110,26 @@ async function baixarPdf(id) {
 
 function mostrarPdf(id) {
   state.lastPdf = id;
-  ["btnPdfTop", "btnPdf"].forEach((k) => $(k).classList.remove("hidden"));
+  $("btnPdf").classList.remove("hidden");
 }
 
 function esconderPdf() {
   state.lastPdf = null;
-  ["btnPdfTop", "btnPdf"].forEach((k) => $(k).classList.add("hidden"));
+  $("btnPdf").classList.add("hidden");
 }
 
 // ---------------------------------------------------------------------------
 // Auth
 // ---------------------------------------------------------------------------
 async function entrar() {
+  if (DEV_LOCAL) {
+    await carregarMe();
+    return;
+  }
+  if (!auth) {
+    $("loginMsg").textContent = "Não foi possível inicializar a autenticação. Recarregue a página.";
+    return;
+  }
   const provider = new firebase.auth.GoogleAuthProvider();
   provider.setCustomParameters({ prompt: "select_account" });
   try {
@@ -118,9 +142,17 @@ async function entrar() {
 
 async function carregarMe() {
   const me = await apiJson("/me");
+  if (DEV_LOCAL) {
+    // No dev sem login, garante o contexto de acesso de administrador.
+    me.perfil = "admin";
+    me.unidade_padrao_id = me.unidade_padrao_id || 1;
+    if (!Array.isArray(me.unidades_permitidas) || !me.unidades_permitidas.length) {
+      me.unidades_permitidas = [{ unidade_id: 1, nome: "NÍVEL CENTRAL" }];
+    }
+  }
   state.me = me;
   $("userEmail").textContent = me.email;
-  $("btnLogout").classList.remove("hidden");
+  $("btnLogout").classList.toggle("hidden", DEV_LOCAL || !auth);
   $("loginCard").classList.add("hidden");
   $("appArea").classList.remove("hidden");
   preencherUnidades(me.unidades_permitidas || []);
@@ -128,20 +160,34 @@ async function carregarMe() {
 }
 
 function preencherUnidades(unidades) {
-  const sel = $("selUnidade");
-  sel.innerHTML = "";
   const lista = [...unidades].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
-  for (const u of lista) {
-    const opt = document.createElement("option");
-    opt.value = u.unidade_id;
-    opt.textContent = u.nome;
-    sel.appendChild(opt);
+  const selects = [$("selUnidade"), $("consultaUnidade"), $("consolUnidade")];
+  for (const sel of selects) {
+    sel.innerHTML = "";
+    if (sel.id === "consolUnidade") {
+      const todas = document.createElement("option");
+      todas.value = "";
+      todas.textContent = "Todas as unidades permitidas";
+      sel.appendChild(todas);
+    }
+    for (const u of lista) {
+      const opt = document.createElement("option");
+      opt.value = u.unidade_id;
+      opt.textContent = u.nome;
+      sel.appendChild(opt);
+    }
   }
   const pref = state.me?.unidade_padrao_id;
-  if (pref && lista.some((u) => u.unidade_id === pref)) sel.value = String(pref);
+  if (pref && lista.some((u) => u.unidade_id === pref)) {
+    $("selUnidade").value = String(pref);
+    $("consultaUnidade").value = String(pref);
+  }
   if (!$("inpMes").value) {
     const now = new Date();
-    $("inpMes").value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+    const atual = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+    $("inpMes").value = atual;
+    $("consultaMes").value = atual;
+    $("consolMes").value = atual;
   }
   carregarContexto();
 }
@@ -153,7 +199,7 @@ async function carregarContexto() {
   const unidadeId = Number($("selUnidade").value);
   const mes = $("inpMes").value;
   if (!unidadeId || !mes) {
-    setStatus("Selecione a unidade e o mês.");
+    setStatus("Selecione a unidade e o mês de referência.");
     return;
   }
   try {
@@ -175,6 +221,7 @@ function renderForm() {
   renderPostos();
   renderInsumos();
   renderVeiculos();
+  renderNotasVeiculos();
   renderKit();
   renderCentral();
   preencherCabecalho(state.detail);
@@ -182,15 +229,23 @@ function renderForm() {
 
 function renderInfo() {
   const u = state.ctx.unidade;
-  const item = state.ctx.item;
-  $("infoUnidade").innerHTML = `
-    <div class="col-md-4"><b>Unidade</b><br>${esc(u.nome)}</div>
-    <div class="col-md-2"><b>Tipo</b><br>${esc(u.tipo || "-")}</div>
-    <div class="col-md-3"><b>Território</b><br>${esc(u.territorio || "-")}</div>
-    <div class="col-md-3"><b>Item do contrato</b><br>${esc(item?.codigo || "-")}</div>
-    <div class="col-12"><b>Instituição</b><br>${esc(item?.instituicao || "-")}</div>
-    ${item?.objeto ? `<div class="col-12"><b>Objeto</b><br><span class="muted">${esc(item.objeto)}</span></div>` : ""}
-  `;
+  const item = state.ctx.item || {};
+  $("inpTipoUnidade").value = u.tipo || "-";
+  const campos = [
+    ["Item", item.codigo],
+    ["Instituição parceira", item.instituicao],
+    ["CNPJ", item.cnpj],
+    ["Nº do Termo", item.instrumento],
+    ["Vigência", (item.vigencia_inicio || item.vigencia_fim)
+      ? `${mesCurto(item.vigencia_inicio) || "-"} a ${mesCurto(item.vigencia_fim) || "-"}`
+      : null],
+    ["Processo Administrativo", item.processo_instrutivo],
+    ["Objeto", item.objeto]
+  ];
+  $("infoInstrumento").innerHTML = campos.map(([rotulo, valor]) => `
+    <dt class="col-sm-3 col-lg-2 fw-bold">${esc(rotulo)}</dt>
+    <dd class="col-sm-9 col-lg-10">${valor ? esc(valor) : '<span class="muted">Não informado</span>'}</dd>
+  `).join("");
 }
 
 function renderLanches() {
@@ -199,11 +254,18 @@ function renderLanches() {
   const tem = (u.lanches_previstos || 0) > 0 || detalhe.length > 0;
   state.temLanches = tem;
   $("secLanches").classList.toggle("hidden", !tem);
+  $("lanchesNa").classList.toggle("hidden", tem);
   if (tem) {
     const l = detalhe[0] || {};
     $("inpLanchesPrev").value = l.previsto ?? u.lanches_previstos ?? "";
     $("inpLanchesExec").value = l.executado ?? "";
   }
+  atualizarAtingLanches();
+}
+
+function atualizarAtingLanches() {
+  const valor = razao(num($("inpLanchesExec").value), num($("inpLanchesPrev").value));
+  $("inpAtingLanches").value = pct(valor);
 }
 
 function renderPostos() {
@@ -211,6 +273,7 @@ function renderPostos() {
   const postos = state.ctx.postos || [];
   if (!postos.length) {
     tbody.innerHTML = '<tr><td colspan="4" class="text-muted">Sem postos cadastrados.</td></tr>';
+    atualizarPessoal();
     return;
   }
   const detalhe = new Map((state.detail?.postos || []).map((p) => [p.posto_id, p]));
@@ -238,9 +301,11 @@ function renderPostos() {
   }).join("");
   tbody.querySelectorAll("tr[data-posto-id]").forEach((tr) => {
     const chk = tr.querySelector(".chk-ocupado");
-    chk.addEventListener("change", () => syncPosto(tr));
+    chk.addEventListener("change", () => { syncPosto(tr); atualizarPessoal(); });
+    tr.querySelector(".sel-desempenho").addEventListener("change", atualizarPessoal);
     syncPosto(tr);
   });
+  atualizarPessoal();
 }
 
 function syncPosto(tr) {
@@ -259,11 +324,25 @@ function syncPosto(tr) {
   }
 }
 
+function atualizarPessoal() {
+  const linhas = [...document.querySelectorAll("#tbodyPostos tr[data-posto-id]")];
+  const total = linhas.length;
+  const ocupados = linhas.filter((tr) => tr.querySelector(".chk-ocupado")?.checked).length;
+  const satisfatorios = linhas.filter((tr) =>
+    tr.querySelector(".chk-ocupado")?.checked &&
+    tr.querySelector(".sel-desempenho")?.value === "Satisfatório"
+  ).length;
+  const pctOcup = razao(ocupados, total);
+  const pctDesem = razao(satisfatorios, ocupados);
+  $("totalPessoal").textContent = `Totalizador — postos: ${total} | ocupados: ${ocupados} (${pct(pctOcup)}) | desempenho satisfatório: ${satisfatorios} de ${ocupados} (${pct(pctDesem)})`;
+}
+
 function renderInsumos() {
   const tbody = $("tbodyInsumos");
   const insumos = state.ctx.insumos || [];
   if (!insumos.length) {
-    tbody.innerHTML = '<tr><td colspan="4" class="text-muted">Sem insumos cadastrados para este tipo de unidade.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="5" class="text-muted">Sem insumos cadastrados para este tipo de unidade.</td></tr>';
+    atualizarInsumos();
     return;
   }
   const detalhe = new Map((state.detail?.insumos || []).map((i) => [i.insumo_id, i]));
@@ -272,26 +351,80 @@ function renderInsumos() {
     const prev = d.previsto ?? i.previsao ?? "";
     const exec = d.executado ?? "";
     return `<tr data-insumo-id="${i.id}">
-      <td>${esc(i.subitem || "-")}</td><td>${esc(i.descricao)}</td>
+      <td>${esc(i.subitem || "-")}</td>
+      <td>${esc(i.descricao)}</td>
       <td><input type="number" step="0.01" class="form-control form-control-sm inp-prev" value="${prev}"></td>
       <td><input type="number" step="0.01" class="form-control form-control-sm inp-exec" value="${exec}"></td>
+      <td class="cell-ating text-end">—</td>
     </tr>`;
   }).join("");
+  tbody.querySelectorAll("tr[data-insumo-id]").forEach((tr) => {
+    tr.querySelectorAll(".inp-prev, .inp-exec").forEach((inp) =>
+      inp.addEventListener("input", atualizarInsumos)
+    );
+  });
+  atualizarInsumos();
+}
+
+function atualizarInsumos() {
+  let somaPonderada = 0;
+  let somaPesos = 0;
+  document.querySelectorAll("#tbodyInsumos tr[data-insumo-id]").forEach((tr) => {
+    const prev = num(tr.querySelector(".inp-prev").value);
+    const exec = num(tr.querySelector(".inp-exec").value);
+    const ating = razao(exec, prev);
+    tr.querySelector(".cell-ating").textContent = pct(ating);
+    if (ating !== null && prev > 0) {
+      somaPonderada += ating * prev;
+      somaPesos += prev;
+    }
+  });
+  const media = somaPesos > 0 ? somaPonderada / somaPesos : null;
+  $("mediaInsumos").textContent = `Média ponderada global: ${pct(media)}`;
 }
 
 function renderVeiculos() {
+  const tbody = $("tbodyVeiculos");
   const veiculos = state.ctx.veiculos || [];
-  $("secVeiculos").classList.toggle("hidden", !veiculos.length);
-  if (!veiculos.length) return;
+  if (!veiculos.length) {
+    tbody.innerHTML = '<tr><td colspan="4" class="text-muted">Sem veículos cadastrados para esta unidade.</td></tr>';
+    return;
+  }
   const detalhe = new Map((state.detail?.veiculos || []).map((v) => [v.veiculo_id, v]));
-  $("tbodyVeiculos").innerHTML = veiculos.map((v) => {
+  tbody.innerHTML = veiculos.map((v) => {
     const d = detalhe.get(v.id) || {};
     return `<tr data-veiculo-id="${v.id}">
       <td>${esc(v.nome)}</td>
       <td><input type="number" step="0.01" class="form-control form-control-sm inp-veic-prev" value="${d.previsto ?? ""}"></td>
       <td><input type="number" step="0.01" class="form-control form-control-sm inp-veic-exec" value="${d.executado ?? ""}"></td>
+      <td class="cell-veic-ating text-end">—</td>
     </tr>`;
   }).join("");
+  tbody.querySelectorAll("tr[data-veiculo-id]").forEach((tr) => {
+    tr.querySelectorAll(".inp-veic-prev, .inp-veic-exec").forEach((inp) =>
+      inp.addEventListener("input", () => {
+        const prev = num(tr.querySelector(".inp-veic-prev").value);
+        const exec = num(tr.querySelector(".inp-veic-exec").value);
+        tr.querySelector(".cell-veic-ating").textContent = pct(razao(exec, prev));
+      })
+    );
+    tr.querySelector(".inp-veic-prev").dispatchEvent(new Event("input"));
+  });
+}
+
+function renderNotasVeiculos() {
+  const tbody = $("tbodyNotasVeiculos");
+  const avaliacoes = state.ctx.avaliacoes_servico || [];
+  if (!avaliacoes.length) {
+    tbody.innerHTML = '<tr><td colspan="4" class="text-muted">Sem histórico de avaliações para esta unidade.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = avaliacoes.map((a) => `<tr>
+    <td>${esc(a.criterio || "-")}</td>
+    <td>${esc(mesCurto(a.referencia_mes))}</td>
+    <td class="text-end">${esc(a.media ?? "-")}</td>
+    <td class="text-end">${pct(num(a.satisfacao))}</td>
+  </tr>`).join("");
 }
 
 function renderKit() {
@@ -317,46 +450,70 @@ function renderKit() {
   }).join("");
 }
 
+const AVALIACOES = [
+  { coord: "Gestão de Pessoas", itens: [
+    ["1. CSIMAS — Capacidade de Contratação", "nota1"],
+    ["2. CSIMAS — Adimplência", "nota2"],
+    ["8. CSIMAS — Ergon", "nota8"]
+  ]},
+  { coord: "Operações / Logística", itens: [
+    ["3. COP — Insumos", "nota3"],
+    ["4. COP — Veículos", "nota4"],
+    ["9. COP — Motoristas", "nota9"]
+  ]},
+  { coord: "Infraestrutura / Aluguel", itens: [
+    ["5. CIN — Aluguéis", "nota5"]
+  ]},
+  { coord: "Prestação de Contas", itens: [
+    ["6. CCPAR — Prestação", "nota6"],
+    ["7. CCPAR — Diligência", "nota7"],
+    ["10. CCPAR — SIAFIC", "nota10"],
+    ["11. CCPAR — Osinfo", "nota11"]
+  ]}
+];
+
 function renderCentral() {
-  const central = state.ctx.pode_central;
-  $("secCentral").classList.toggle("hidden", !central);
-  if (!central) return;
+  const central = Boolean(state.ctx.pode_central);
+  $("secLocacao").classList.toggle("hidden", !central);
+  $("secNutri").classList.toggle("hidden", !central);
+  if (!central) {
+    $("avaliacaoBox").innerHTML = "";
+    $("tbodyLocacao").innerHTML = "";
+    $("inpObsNutri").value = "";
+    return;
+  }
+
   const locDetalhe = new Map((state.detail?.locacao || []).map((l) => [l.unidade_locacao, l]));
   const unidades = state.ctx.unidades_aluguel || [];
   const nomes = unidades.map((u) => u.nome);
   for (const l of state.detail?.locacao || []) if (!nomes.includes(l.unidade_locacao)) nomes.push(l.unidade_locacao);
-  $("tbodyLocacao").innerHTML = nomes.map((nome) => {
-    const d = locDetalhe.get(nome) || {};
-    const reg = d.controle_regularizacao || "Não";
-    return `<tr data-loc-unidade="${escAttr(nome)}">
-      <td>${esc(nome)}</td>
-      <td><input type="number" step="1" class="form-control form-control-sm inp-loc-dias" value="${d.dias_corridos ?? ""}"></td>
-      <td><select class="form-select form-select-sm sel-loc-reg">
-        <option value="Não"${reg === "Não" ? " selected" : ""}>Não</option>
-        <option value="Sim"${reg === "Sim" ? " selected" : ""}>Sim</option></select></td>
-      <td><input type="text" class="form-control form-control-sm inp-loc-nota" value="${escAttr(d.nota || "")}"></td>
-      <td><input type="date" class="form-control form-control-sm inp-loc-data" value="${d.data_autorizo || ""}"></td>
-    </tr>`;
-  }).join("");
+  $("tbodyLocacao").innerHTML = nomes.length
+    ? nomes.map((nome) => {
+        const d = locDetalhe.get(nome) || {};
+        const reg = d.controle_regularizacao || "Não";
+        return `<tr data-loc-unidade="${escAttr(nome)}">
+          <td>${esc(nome)}</td>
+          <td><input type="date" class="form-control form-control-sm inp-loc-data" value="${d.data_autorizo || ""}"></td>
+          <td><input type="number" step="1" class="form-control form-control-sm inp-loc-dias" value="${d.dias_corridos ?? ""}"></td>
+          <td><select class="form-select form-select-sm sel-loc-reg">
+            <option value="Não"${reg === "Não" ? " selected" : ""}>Não</option>
+            <option value="Sim"${reg === "Sim" ? " selected" : ""}>Sim</option></select></td>
+          <td><input type="text" class="form-control form-control-sm inp-loc-nota" value="${escAttr(d.nota || "")}"></td>
+        </tr>`;
+      }).join("")
+    : '<tr><td colspan="5" class="text-muted">Sem unidades de locação cadastradas.</td></tr>';
 
-  const labels = [
-    ["1. CSIMAS — Capacidade de Contratação", "nota1"],
-    ["2. CSIMAS — Adimplência", "nota2"],
-    ["3. COP — Insumos", "nota3"],
-    ["4. COP — Veículos", "nota4"],
-    ["5. CIN — Aluguéis", "nota5"],
-    ["6. CCPAR — Prestação", "nota6"],
-    ["7. CCPAR — Diligência", "nota7"],
-    ["8. CSIMAS — Ergon", "nota8"],
-    ["9. COP — Motoristas", "nota9"],
-    ["10. CCPAR — SIAFIC", "nota10"],
-    ["11. CCPAR — Osinfo", "nota11"]
-  ];
   const av = state.detail?.avaliacao_central || {};
-  $("avaliacaoBox").innerHTML = labels.map(([label, key]) => `
-    <div class="col-md-4">
-      <label class="form-label small">${label}</label>
-      <input type="number" step="0.01" class="form-control form-control-sm inp-aval" data-key="${key}" value="${av[key] ?? ""}">
+  $("avaliacaoBox").innerHTML = AVALIACOES.map(({ coord, itens }) => `
+    <div class="col-md-6 col-xl-3">
+      <fieldset class="coord-box h-100">
+        <legend class="coord-title">${esc(coord)}</legend>
+        ${itens.map(([label, key]) => `
+          <div class="mb-2">
+            <label class="form-label small" for="av-${key}">${esc(label)}</label>
+            <input type="number" min="0" max="10" step="0.01" id="av-${key}" class="form-control form-control-sm inp-aval" data-key="${key}" value="${av[key] ?? ""}">
+          </div>`).join("")}
+      </fieldset>
     </div>`).join("");
   $("inpObsNutri").value = av.obs_nutricionista || state.detail?.lancamento?.obs_nutricionista || "";
 }
@@ -389,7 +546,7 @@ function preencherCabecalho(detalhe) {
   $("txtDesc").value = l.descricao_atividades || "";
   $("txtAnalise").value = l.analise_atividades || "";
   setSelectValue($("selClassificacao"), l.classificacao);
-  $("inpObsNutri").value = detalhe?.avaliacao_central?.obs_nutricionista || "";
+  $("inpObsNutri").value = detalhe?.avaliacao_central?.obs_nutricionista || l.obs_nutricionista || "";
 }
 
 // ---------------------------------------------------------------------------
@@ -473,23 +630,24 @@ function coletarPayload() {
 async function salvar() {
   const payload = coletarPayload();
   if (!payload.unidade_id || !payload.referencia_mes) {
-    setFormStatus("Selecione unidade e mês.", true);
+    setFormStatus("Selecione unidade e mês de referência.", true);
     return;
   }
   if (!payload.parecer_opcao) {
-    setFormStatus("Selecione o parecer.", true);
+    setFormStatus("Selecione o parecer conclusivo.", true);
     return;
   }
   const editando = Boolean(state.editId);
   const url = editando ? `/lancamentos/${state.editId}` : "/lancamentos";
   const method = editando ? "PUT" : "POST";
-  setFormStatus("Salvando...");
+  setFormStatus("Gravando...");
   try {
     const res = await apiJson(url, { method, body: JSON.stringify(payload) });
     state.editId = res.id;
     state.detail = await apiJson(`/lancamentos/${res.id}`);
     mostrarPdf(res.id);
-    setFormStatus(`Salvo com sucesso (ID ${res.legacy_id}).`);
+    await baixarPdf(res.id);
+    setFormStatus(`Relatório gravado e emitido com sucesso (ID ${res.legacy_id}).`);
     loadRecent();
   } catch (e) {
     if (e.status === 409) {
@@ -504,7 +662,8 @@ async function salvar() {
           state.editId = res.id;
           state.detail = await apiJson(`/lancamentos/${res.id}`);
           mostrarPdf(res.id);
-          setFormStatus(`Salvo com aviso de duplicidade (ID ${res.legacy_id}).`);
+          await baixarPdf(res.id);
+          setFormStatus(`Relatório gravado com aviso de duplicidade (ID ${res.legacy_id}).`);
           loadRecent();
           return;
         } catch (e2) {
@@ -512,7 +671,7 @@ async function salvar() {
           return;
         }
       }
-      setFormStatus("Salvamento cancelado.", true);
+      setFormStatus("Gravação cancelada.", true);
       return;
     }
     setFormStatus("Erro: " + (e.data?.detail || e.message), true);
@@ -520,7 +679,100 @@ async function salvar() {
 }
 
 // ---------------------------------------------------------------------------
-// Edição / recentes
+// Consulta de lançamentos anteriores
+// ---------------------------------------------------------------------------
+function renderResultados(rows) {
+  state.ultimosResultados = rows;
+  const tbody = $("tbodyResultados");
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="7" class="text-muted">Nenhum lançamento encontrado.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = rows.map((r) => `
+    <tr>
+      <td class="small">${esc(r.legacy_id || r.id)}${r.duplicado ? ' <span class="badge bg-warning text-dark">dup</span>' : ""}</td>
+      <td class="small">${esc(r.unidade_nome)}</td>
+      <td class="small">${esc((r.referencia_mes || "").slice(0, 7))}</td>
+      <td class="small">${esc(r.autor_email)}</td>
+      <td class="small"><span class="badge bg-success">Ativo</span></td>
+      <td class="small">${esc(r.criado_em)}</td>
+      <td class="text-end text-nowrap">
+        <button class="btn btn-sm btn-outline-primary btn-editar" data-id="${r.id}">Abrir</button>
+        <button class="btn btn-sm btn-outline-danger btn-pdf-recente" data-id="${r.id}">PDF</button>
+        ${state.me?.perfil === "admin" ? `<button class="btn btn-sm btn-outline-secondary btn-excluir" data-id="${r.id}">Excluir</button>` : ""}
+      </td>
+    </tr>`).join("");
+  tbody.querySelectorAll(".btn-editar").forEach((b) => b.onclick = () => abrirEdicao(Number(b.dataset.id)));
+  tbody.querySelectorAll(".btn-pdf-recente").forEach((b) => b.onclick = () => baixarPdf(Number(b.dataset.id)));
+  tbody.querySelectorAll(".btn-excluir").forEach((b) => b.onclick = () => excluir(Number(b.dataset.id)));
+}
+
+async function listar(params = {}, mensagem = "", consolidado = false) {
+  try {
+    const query = new URLSearchParams({ limit: "200", ...params });
+    const rows = await apiJson(`/lancamentos?${query.toString()}`);
+    state.ultimaConsulta = { ...params };
+    $("btnBaixarTodos").classList.toggle("hidden", !consolidado);
+    setConsultaStatus(mensagem ? `${mensagem}: ${rows.length} registro(s).` : `${rows.length} registro(s).`);
+    renderResultados(rows);
+  } catch (e) {
+    setConsultaStatus("");
+    $("tbodyResultados").innerHTML = `<tr><td colspan="7" class="text-danger">${esc(e.data?.detail || e.message)}</td></tr>`;
+  }
+}
+
+async function consultar(tipo) {
+  if (tipo === "id") {
+    const q = $("consultaId").value.trim();
+    if (!q) { setStatus("Informe o identificador do lançamento."); return; }
+    await listar({ id_lancamento: q }, `Identificador "${q}"`);
+  } else if (tipo === "unidade") {
+    const u = $("consultaUnidade").value;
+    if (!u) { setStatus("Selecione a unidade."); return; }
+    await listar({ unidade_id: u }, "Lançamentos da unidade");
+  } else if (tipo === "mes") {
+    const mes = $("consultaMes").value;
+    if (!mes) { setStatus("Informe o mês de referência."); return; }
+    await listar({ mes }, "Lançamentos do período");
+  } else {
+    await listar({}, "Últimos lançamentos");
+  }
+}
+
+async function emitirConsolidado() {
+  const params = {};
+  const u = $("consolUnidade").value;
+  const mes = $("consolMes").value;
+  if (u) params.unidade_id = u;
+  if (mes) params.mes = mes;
+  await listar(params, "Relatório consolidado", true);
+}
+
+async function baixarTodos() {
+  const ids = (state.ultimosResultados || []).map((r) => r.id);
+  if (!ids.length) return;
+  setConsultaStatus(`Emitindo ${ids.length} relatório(s)...`);
+  for (const id of ids) {
+    await baixarPdf(id);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  setConsultaStatus(`${ids.length} relatório(s) emitido(s).`);
+}
+
+async function excluir(id) {
+  if (!confirm("Excluir este lançamento? Ele será marcado como excluído (soft delete).")) return;
+  try {
+    await apiJson(`/lancamentos/${id}`, { method: "DELETE" });
+    if (state.editId === id) novo();
+    await listar(state.ultimaConsulta, "Resultados atualizados");
+    setStatus("Lançamento excluído.");
+  } catch (e) {
+    setStatus("Erro ao excluir: " + (e.data?.detail || e.message));
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Edição / limpeza
 // ---------------------------------------------------------------------------
 async function abrirEdicao(id) {
   try {
@@ -534,7 +786,7 @@ async function abrirEdicao(id) {
     preencherCabecalho(d);
     mostrarPdf(d.lancamento.id);
     setStatus(`Editando ${d.lancamento.legacy_id} — ${d.lancamento.unidade_nome}`);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    $("form").scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (e) {
     setStatus("Erro: " + (e.data?.detail || e.message));
   }
@@ -549,97 +801,73 @@ function novo() {
   $("txtDesc").value = "";
   $("txtAnalise").value = "";
   $("selClassificacao").value = "";
-  $("formStatus").textContent = "";
+  $("inpObsNutri").value = "";
+  setFormStatus("");
   carregarContexto();
 }
 
-async function buscar() {
-  const q = $("inpBuscaId").value.trim();
-  if (!q) return;
-  try {
-    const rows = await apiJson(`/lancamentos?id_lancamento=${encodeURIComponent(q)}&limit=20`);
-    if (!rows.length) {
-      setStatus("Nenhum lançamento encontrado para " + q);
-      return;
-    }
-    await abrirEdicao(rows[0].id);
-  } catch (e) {
-    setStatus("Erro: " + (e.data?.detail || e.message));
-  }
-}
-
-async function loadRecent() {
-  try {
-    const rows = await apiJson("/lancamentos?limit=20");
-    const tbody = $("tbodyRecentes");
-    if (!rows.length) {
-      tbody.innerHTML = '<tr><td colspan="6" class="text-muted">Nenhum lançamento.</td></tr>';
-      return;
-    }
-    tbody.innerHTML = rows.map((r) => `
-      <tr>
-        <td class="small">${esc(r.legacy_id || r.id)}${r.duplicado ? ' <span class="badge bg-warning text-dark">dup</span>' : ""}</td>
-        <td class="small">${esc(r.unidade_nome)}</td>
-        <td class="small">${esc((r.referencia_mes || "").slice(0, 7))}</td>
-        <td class="small">${esc(r.autor_email)}</td>
-        <td class="small">${esc(r.criado_em)}</td>
-        <td class="text-end text-nowrap">
-          <button class="btn btn-sm btn-outline-primary btn-editar" data-id="${r.id}">Editar</button>
-          <button class="btn btn-sm btn-outline-danger btn-pdf-recente" data-id="${r.id}">PDF</button>
-          ${state.me?.perfil === "admin" ? `<button class="btn btn-sm btn-outline-secondary btn-excluir" data-id="${r.id}">Excluir</button>` : ""}
-        </td>
-      </tr>`).join("");
-    tbody.querySelectorAll(".btn-editar").forEach((b) => b.onclick = () => abrirEdicao(Number(b.dataset.id)));
-    tbody.querySelectorAll(".btn-pdf-recente").forEach((b) => b.onclick = () => baixarPdf(Number(b.dataset.id)));
-    tbody.querySelectorAll(".btn-excluir").forEach((b) => b.onclick = () => excluir(Number(b.dataset.id)));
-  } catch (e) {
-    $("tbodyRecentes").innerHTML = `<tr><td colspan="6" class="text-danger">${esc(e.data?.detail || e.message)}</td></tr>`;
-  }
-}
-
-async function excluir(id) {
-  if (!confirm("Excluir este lançamento? Ele será marcado como excluído (soft delete).")) return;
-  try {
-    await apiJson(`/lancamentos/${id}`, { method: "DELETE" });
-    if (state.editId === id) novo();
-    loadRecent();
-    setStatus("Lançamento excluído.");
-  } catch (e) {
-    setStatus("Erro ao excluir: " + (e.data?.detail || e.message));
-  }
-}
+function loadRecent() { return consultar("recentes"); }
 
 // ---------------------------------------------------------------------------
 // Eventos e boot
 // ---------------------------------------------------------------------------
 $("btnLogin").onclick = entrar;
-$("btnLogout").onclick = () => auth.signOut();
-$("btnCarregar").onclick = () => { state.detail = null; state.editId = null; esconderPdf(); carregarContexto(); };
-$("btnNovo").onclick = novo;
-$("btnBuscar").onclick = buscar;
+$("btnLogout").onclick = () => auth?.signOut();
+$("btnLimpar").onclick = novo;
+$("btnBuscarId").onclick = () => consultar("id");
+$("btnBuscarUnidade").onclick = () => consultar("unidade");
+$("btnBuscarMes").onclick = () => consultar("mes");
+$("btnConsolidar").onclick = emitirConsolidado;
+$("btnRecentes").onclick = () => consultar("recentes");
 $("btnSalvar").onclick = salvar;
-$("btnRecentes").onclick = loadRecent;
 $("btnPdf").onclick = () => state.lastPdf && baixarPdf(state.lastPdf);
-$("btnPdfTop").onclick = () => state.lastPdf && baixarPdf(state.lastPdf);
+$("btnBaixarTodos").onclick = baixarTodos;
 $("selUnidade").onchange = () => { state.detail = null; state.editId = null; esconderPdf(); carregarContexto(); };
-$("inpMes").onchange = () => { state.detail = null; state.editId = null; esconderPdf(); };
+$("inpMes").onchange = () => { state.detail = null; state.editId = null; esconderPdf(); carregarContexto(); };
+$("inpLanchesPrev").addEventListener("input", atualizarAtingLanches);
+$("inpLanchesExec").addEventListener("input", atualizarAtingLanches);
+$("consultaId").addEventListener("keydown", (e) => { if (e.key === "Enter") consultar("id"); });
 
-auth.getRedirectResult().catch((e) => console.warn("redirect", e));
-auth.onAuthStateChanged(async (user) => {
-  if (!user) {
+(async function boot() {
+  if (DEV_LOCAL) {
+    $("loginCard").classList.add("hidden");
+    $("appArea").classList.remove("hidden");
+    $("userEmail").textContent = "";
+    $("btnLogout").classList.add("hidden");
+    try {
+      await carregarMe();
+    } catch (e) {
+      setStatus("Erro ao carregar dados locais: " + (e.data?.detail || e.message));
+    }
+    return;
+  }
+
+  if (!auth) {
     $("loginCard").classList.remove("hidden");
     $("appArea").classList.add("hidden");
     $("userEmail").textContent = "";
     $("btnLogout").classList.add("hidden");
+    $("loginMsg").textContent = "Não foi possível inicializar a autenticação. Recarregue a página.";
     return;
   }
-  try {
-    $("loginMsg").textContent = "";
-    await carregarMe();
-  } catch (e) {
-    $("loginCard").classList.remove("hidden");
-    $("appArea").classList.add("hidden");
-    $("loginMsg").textContent = "Autenticado como " + (user.email || user.uid) +
-      ", mas a API recusou: " + (e.data?.detail || e.message);
-  }
-});
+
+  auth.getRedirectResult().catch((e) => console.warn("redirect", e));
+  auth.onAuthStateChanged(async (user) => {
+    if (!user) {
+      $("loginCard").classList.remove("hidden");
+      $("appArea").classList.add("hidden");
+      $("userEmail").textContent = "";
+      $("btnLogout").classList.add("hidden");
+      return;
+    }
+    try {
+      $("loginMsg").textContent = "";
+      await carregarMe();
+    } catch (e) {
+      $("loginCard").classList.remove("hidden");
+      $("appArea").classList.add("hidden");
+      $("loginMsg").textContent = "Autenticado como " + (user.email || user.uid) +
+        ", mas a API recusou: " + (e.data?.detail || e.message);
+    }
+  });
+})();

@@ -13,6 +13,13 @@
     .card { border-radius:10px; box-shadow:0 4px 18px rgba(25,50,87,.08); border:0; margin-bottom:16px; }
     .card-header { background:#eef2f7; color:#193257; font-weight:700; }
     .section-title { color:#193257; font-weight:700; border-left:4px solid #0d6efd; padding-left:8px; margin:18px 0 8px; }
+    .subsection-title { color:#193257; font-weight:700; font-size:.92rem; border-bottom:1px solid #e2e8f0; padding-bottom:4px; margin:14px 0 8px; }
+    .callout { background:#eff6ff; border-left:4px solid #0d6efd; border-radius:6px; padding:12px 14px; font-size:.9rem; line-height:1.5; }
+    .callout-warning { background:#fff8e6; border-left-color:#f59e0b; }
+    .callout-note { background:#f8fafc; border-left-color:#64748b; }
+    .coord-box { border:1px solid #e2e8f0; border-radius:8px; background:#fbfdff; padding:10px 12px; }
+    .coord-title { color:#193257; font-weight:700; font-size:.85rem; margin-bottom:8px; }
+    .total-box { background:#f8fafc; border-top:1px solid #cbd5e1; font-weight:700; }
     .table-sm td, .table-sm th { vertical-align: middle; }
     .table-wrap { max-height: 420px; overflow:auto; }
     .muted { color:#64748b; }
@@ -22,6 +29,7 @@
     .sticky-actions { position:sticky; bottom:0; background:#fff; border-top:1px solid #e2e8f0; padding:12px; z-index:5; }
     .table thead th { position:sticky; top:0; background:#eef2f7; z-index:2; }
     .hidden { display:none !important; }
+    .nav-tabs .nav-link { font-size:.85rem; padding:.45rem .7rem; }
     .site-footer { margin-top: 24px; background: transparent; }
     .footer-image { display:block; width:100%; height:auto; margin:0 auto; }
     .footer-bar { background:#193257; color:#fff; border-top:4px solid #0d6efd; padding:12px 0; text-align:center; font-size:.85rem; }
@@ -56,125 +64,332 @@
     </div>
 
     <div id="appArea" class="hidden">
-      <div class="card">
+
+      <!-- ================================================================== -->
+      <!-- BLOCO INICIAL — CONSULTA DE LANÇAMENTOS ANTERIORES                  -->
+      <!-- ================================================================== -->
+      <section id="secConsulta" class="card">
+        <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+          <span>Consulta de Lançamentos Anteriores</span>
+          <button id="btnRecentes" class="btn btn-sm btn-outline-secondary">Atualizar lista</button>
+        </div>
         <div class="card-body">
-          <div class="row g-2 align-items-end">
-            <div class="col-lg-4">
-              <label class="form-label small fw-bold">Unidade</label>
-              <select id="selUnidade" class="form-select form-select-sm"></select>
+          <ul class="nav nav-tabs" role="tablist">
+            <li class="nav-item" role="presentation">
+              <button class="nav-link active" id="tabId-tab" data-bs-toggle="tab" data-bs-target="#tabId" type="button" role="tab">Pesquisa por Identificador (ID)</button>
+            </li>
+            <li class="nav-item" role="presentation">
+              <button class="nav-link" id="tabUnidade-tab" data-bs-toggle="tab" data-bs-target="#tabUnidade" type="button" role="tab">Pesquisa por Unidade</button>
+            </li>
+            <li class="nav-item" role="presentation">
+              <button class="nav-link" id="tabData-tab" data-bs-toggle="tab" data-bs-target="#tabData" type="button" role="tab">Pesquisa por Data/Mês</button>
+            </li>
+            <li class="nav-item" role="presentation">
+              <button class="nav-link" id="tabConsolidado-tab" data-bs-toggle="tab" data-bs-target="#tabConsolidado" type="button" role="tab">Emissão de Relatório Consolidado</button>
+            </li>
+          </ul>
+
+          <div class="tab-content pt-3">
+            <div class="tab-pane fade show active" id="tabId" role="tabpanel">
+              <div class="row g-2 align-items-end">
+                <div class="col-md-6 col-lg-5">
+                  <label class="form-label small fw-bold" for="consultaId">Identificador do lançamento</label>
+                  <input id="consultaId" class="form-control form-control-sm" placeholder="LANC-... ou número do registro" autocomplete="off">
+                </div>
+                <div class="col-auto">
+                  <button id="btnBuscarId" class="btn btn-sm btn-primary">Pesquisar</button>
+                </div>
+              </div>
             </div>
-            <div class="col-lg-2">
-              <label class="form-label small fw-bold">Mês de referência</label>
-              <input type="month" id="inpMes" class="form-control form-control-sm">
+
+            <div class="tab-pane fade" id="tabUnidade" role="tabpanel">
+              <div class="row g-2 align-items-end">
+                <div class="col-md-6 col-lg-5">
+                  <label class="form-label small fw-bold" for="consultaUnidade">Unidade</label>
+                  <select id="consultaUnidade" class="form-select form-select-sm"></select>
+                </div>
+                <div class="col-auto">
+                  <button id="btnBuscarUnidade" class="btn btn-sm btn-primary">Pesquisar</button>
+                </div>
+              </div>
             </div>
-            <div class="col-lg-6">
-              <div class="pdf-actions">
-                <button id="btnCarregar" class="btn btn-sm btn-primary">Carregar formulário</button>
-                <button id="btnNovo" class="btn btn-sm btn-outline-secondary">Novo</button>
-                <input id="inpBuscaId" class="form-control form-control-sm" style="max-width:190px" placeholder="LANC-...">
-                <button id="btnBuscar" class="btn btn-sm btn-outline-primary">Buscar ID</button>
-                <button id="btnPdfTop" class="btn btn-sm btn-outline-danger hidden">Baixar PDF</button>
+
+            <div class="tab-pane fade" id="tabData" role="tabpanel">
+              <div class="row g-2 align-items-end">
+                <div class="col-md-4 col-lg-3">
+                  <label class="form-label small fw-bold" for="consultaMes">Mês de referência</label>
+                  <input type="month" id="consultaMes" class="form-control form-control-sm">
+                </div>
+                <div class="col-auto">
+                  <button id="btnBuscarMes" class="btn btn-sm btn-primary">Pesquisar</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="tab-pane fade" id="tabConsolidado" role="tabpanel">
+              <p class="small muted mb-2">Selecione os filtros para reunir os lançamentos do período e emitir os relatórios correspondentes.</p>
+              <div class="row g-2 align-items-end">
+                <div class="col-md-4">
+                  <label class="form-label small fw-bold" for="consolUnidade">Unidade</label>
+                  <select id="consolUnidade" class="form-select form-select-sm">
+                    <option value="">Todas as unidades permitidas</option>
+                  </select>
+                </div>
+                <div class="col-md-3">
+                  <label class="form-label small fw-bold" for="consolMes">Mês de referência</label>
+                  <input type="month" id="consolMes" class="form-control form-control-sm">
+                </div>
+                <div class="col-auto">
+                  <button id="btnConsolidar" class="btn btn-sm btn-primary">Emitir relatório consolidado</button>
+                </div>
               </div>
             </div>
           </div>
-          <div id="statusMsg" class="small mt-2 muted"></div>
-        </div>
-      </div>
 
+          <div class="mt-3">
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-1">
+              <h6 class="section-title mb-0">Resultados da consulta</h6>
+              <div class="pdf-actions">
+                <button id="btnBaixarTodos" class="btn btn-sm btn-outline-danger hidden">Baixar todos os PDFs</button>
+                <span id="consultaStatus" class="small muted"></span>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="table table-sm table-bordered table-hover align-middle">
+                <thead>
+                  <tr>
+                    <th style="width:110px">ID</th>
+                    <th>Unidade</th>
+                    <th style="width:110px">Mês de referência</th>
+                    <th>Autor</th>
+                    <th style="width:90px">Situação</th>
+                    <th style="width:140px">Registro</th>
+                    <th style="width:190px" class="text-end">Ações</th>
+                  </tr>
+                </thead>
+                <tbody id="tbodyResultados"></tbody>
+              </table>
+            </div>
+            <div id="statusMsg" class="small mt-2 muted"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================== -->
+      <!-- FORMULÁRIO PRINCIPAL                                                -->
+      <!-- ================================================================== -->
       <form id="form" class="hidden">
-        <div class="card">
-          <div class="card-header">Unidade e contrato</div>
-          <div class="card-body">
-            <div id="infoUnidade" class="row g-2 small"></div>
-          </div>
-        </div>
 
-        <div id="secLanches" class="card hidden">
-          <div class="card-header">1. Lanches</div>
-          <div class="card-body row g-3">
-            <div class="col-md-4">
-              <label class="form-label small fw-bold">Previsto no mês</label>
-              <input type="number" step="0.01" id="inpLanchesPrev" class="form-control form-control-sm">
+        <!-- Bloco 1 -->
+        <section class="card">
+          <div class="card-header">Bloco 1 – Informações da Unidade e Referência</div>
+          <div class="card-body">
+            <div class="row g-3">
+              <div class="col-md-4">
+                <label class="form-label small fw-bold" for="inpMes">Mês de referência <span class="text-danger">*</span></label>
+                <input type="month" id="inpMes" class="form-control form-control-sm" required>
+              </div>
+              <div class="col-md-5">
+                <label class="form-label small fw-bold" for="selUnidade">Unidade <span class="text-danger">*</span></label>
+                <select id="selUnidade" class="form-select form-select-sm" required></select>
+              </div>
+              <div class="col-md-3">
+                <label class="form-label small fw-bold" for="inpTipoUnidade">Tipo da unidade</label>
+                <input id="inpTipoUnidade" class="form-control form-control-sm" readonly tabindex="-1">
+              </div>
             </div>
-            <div class="col-md-4">
-              <label class="form-label small fw-bold">Executado no mês</label>
-              <input type="number" step="0.01" id="inpLanchesExec" class="form-control form-control-sm">
+            <p class="small muted mt-3 mb-0">Selecione a unidade e o mês de referência para carregar as metas e os dados do instrumento correspondentes.</p>
+          </div>
+        </section>
+
+        <!-- Bloco 2 -->
+        <section class="card">
+          <div class="card-header">Bloco 2 – Modalidade Cogestão (Conceituação)</div>
+          <div class="card-body">
+            <div class="callout">
+              <p class="mb-2"><strong>Modalidade Cogestão (conceituação):</strong> Modelo de execução compartilhada, caracterizado pela corresponsabilidade entre a Administração Pública e a Organização da Sociedade Civil, com definição prévia e formalizada das atribuições, responsabilidades, recursos e processos de decisão.</p>
+              <p class="mb-0">A execução é estruturada a partir de uma cesta de serviços pactuada, assegurando coordenação, integração operacional, compartilhamento de responsabilidades e governança conjunta.</p>
             </div>
           </div>
-        </div>
+        </section>
 
-        <div class="card">
-          <div class="card-header">2. Ocupação de postos</div>
+        <!-- Bloco 3 -->
+        <section class="card">
+          <div class="card-header">Bloco 3 – Dados do Instrumento da Parceria</div>
           <div class="card-body">
+            <dl class="row mb-0 small" id="infoInstrumento"></dl>
+          </div>
+        </section>
+
+        <!-- Bloco 4 -->
+        <section class="card">
+          <div class="card-header">Bloco 4 – Avaliação da Cesta de Serviços (Seção Geral)</div>
+          <div class="card-body">
+            <div class="callout mb-3">
+              <p class="mb-0"><strong>Avaliação da Cesta de Serviços</strong><br>Avaliação/Análise das atividades realizadas, cumprimento das metas e do impacto do benefício social, com base nos indicadores e aprovados no plano de trabalho vinculado ao termo de colaboração vigente, na forma dos itens a seguir:</p>
+            </div>
+
+            <h6 class="section-title">4.1. Item 1 – Pessoal</h6>
+            <p class="small muted">Registre a ocupação dos postos de trabalho, a eventual licença médica e a avaliação de desempenho de cada profissional.</p>
             <div class="table-wrap">
               <table class="table table-sm table-bordered">
-                <thead><tr><th>Posto</th><th style="width:90px" class="text-center">Ocupado</th><th style="width:150px">Licença médica</th><th style="width:220px">Desempenho</th></tr></thead>
+                <thead>
+                  <tr>
+                    <th>Posto de trabalho</th>
+                    <th style="width:90px" class="text-center">Ocupado</th>
+                    <th style="width:150px">Licença médica</th>
+                    <th style="width:230px">Avaliação de desempenho</th>
+                  </tr>
+                </thead>
                 <tbody id="tbodyPostos"></tbody>
+                <tfoot>
+                  <tr><th colspan="4" id="totalPessoal" class="text-end total-box">Totalizador: —</th></tr>
+                </tfoot>
               </table>
             </div>
-          </div>
-        </div>
 
-        <div class="card">
-          <div class="card-header">3. Insumos</div>
-          <div class="card-body">
-            <div class="table-wrap">
-              <table class="table table-sm table-bordered">
-                <thead><tr><th>Subitem</th><th>Descrição</th><th style="width:120px">Previsto</th><th style="width:120px">Executado</th></tr></thead>
-                <tbody id="tbodyInsumos"></tbody>
-              </table>
+            <h6 class="section-title">4.2. Item 2 – Operacional</h6>
+
+            <div id="secLanches">
+              <div class="subsection-title">Alimentação / Kits de Lanche</div>
+              <div class="row g-2 align-items-end">
+                <div class="col-md-3">
+                  <label class="form-label small fw-bold" for="inpLanchesPrev">Meta prevista no mês</label>
+                  <input type="number" step="0.01" id="inpLanchesPrev" class="form-control form-control-sm">
+                </div>
+                <div class="col-md-3">
+                  <label class="form-label small fw-bold" for="inpLanchesExec">Meta executada no mês</label>
+                  <input type="number" step="0.01" id="inpLanchesExec" class="form-control form-control-sm">
+                </div>
+                <div class="col-md-3">
+                  <label class="form-label small fw-bold" for="inpAtingLanches">Atingimento</label>
+                  <input id="inpAtingLanches" class="form-control form-control-sm" readonly tabindex="-1">
+                </div>
+              </div>
+              <div id="secKit">
+                <p class="subsection-title mt-3">Composição nutricional dos itens do kit</p>
+                <div class="table-wrap">
+                  <table class="table table-sm table-bordered">
+                    <thead>
+                      <tr>
+                        <th>Item</th>
+                        <th style="width:120px">Quantitativo</th>
+                        <th style="width:150px">Conformidade</th>
+                        <th style="width:100px">%</th>
+                        <th>Observação</th>
+                      </tr>
+                    </thead>
+                    <tbody id="tbodyKit"></tbody>
+                  </table>
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
+            <p id="lanchesNa" class="small muted hidden">Não se aplica a esta unidade: sem meta de alimentação/kits de lanche no período.</p>
 
-        <div id="secVeiculos" class="card hidden">
-          <div class="card-header">4. Veículos</div>
-          <div class="card-body">
+            <div class="subsection-title mt-3">Veículos</div>
+            <p class="small muted">Registre as metas previstas e executadas de utilização dos veículos da unidade.</p>
             <table class="table table-sm table-bordered">
-              <thead><tr><th>Veículo</th><th style="width:130px">Previsto</th><th style="width:130px">Executado</th></tr></thead>
+              <thead>
+                <tr>
+                  <th>Veículo</th>
+                  <th style="width:130px">Previsto</th>
+                  <th style="width:130px">Executado</th>
+                  <th style="width:120px">Atingimento</th>
+                </tr>
+              </thead>
               <tbody id="tbodyVeiculos"></tbody>
             </table>
-          </div>
-        </div>
-
-        <div id="secKit" class="card hidden">
-          <div class="card-header">5. Composição do kit nutricional</div>
-          <div class="card-body">
+            <p class="subsection-title mt-3">Histórico das notas de avaliação / satisfação</p>
             <div class="table-wrap">
               <table class="table table-sm table-bordered">
-                <thead><tr><th>Item</th><th style="width:120px">Quantitativo</th><th style="width:150px">Conformidade</th><th style="width:100px">%</th><th>Observação</th></tr></thead>
-                <tbody id="tbodyKit"></tbody>
+                <thead>
+                  <tr>
+                    <th>Critério avaliado</th>
+                    <th style="width:140px">Mês de referência</th>
+                    <th style="width:100px">Média</th>
+                    <th style="width:110px">Satisfação</th>
+                  </tr>
+                </thead>
+                <tbody id="tbodyNotasVeiculos"></tbody>
               </table>
             </div>
-          </div>
-        </div>
 
-        <div class="card">
-          <div class="card-header">6. Parecer e análise</div>
+            <h6 class="section-title">4.3. Item 3 – Insumos</h6>
+            <div class="callout callout-note mb-3">Prazo regulamentar de <strong>10 dias úteis</strong> para a aferição e a regularização dos insumos de higiene, expediente e pedagógicos, contado a partir do recebimento na unidade.</div>
+            <div class="table-wrap">
+              <table class="table table-sm table-bordered">
+                <thead>
+                  <tr>
+                    <th style="width:130px">Subitem</th>
+                    <th>Descrição</th>
+                    <th style="width:120px">Previsto</th>
+                    <th style="width:120px">Executado</th>
+                    <th style="width:120px">Atingimento</th>
+                  </tr>
+                </thead>
+                <tbody id="tbodyInsumos"></tbody>
+                <tfoot>
+                  <tr><th colspan="4" id="mediaInsumos" class="text-end total-box">Média ponderada global: —</th></tr>
+                </tfoot>
+              </table>
+            </div>
+
+            <div id="secLocacao" class="hidden">
+              <h6 class="section-title">4.4. Item 4 – Serviços (Locação de Imóveis)</h6>
+              <p class="small muted">Registro exclusivo do Nível Central. A contagem de dias considera a data de autorização até a data de referência do relatório.</p>
+              <div class="table-wrap">
+                <table class="table table-sm table-bordered">
+                  <thead>
+                    <tr>
+                      <th>Unidade de locação</th>
+                      <th style="width:150px">Data da autorização</th>
+                      <th style="width:160px">Dias a partir da autorização</th>
+                      <th style="width:140px">Regularização</th>
+                      <th style="width:110px">Nota</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tbodyLocacao"></tbody>
+                </table>
+              </div>
+            </div>
+
+          </div>
+        </section>
+
+        <!-- Bloco 5 -->
+        <section class="card">
+          <div class="card-header">Bloco 5 – Avaliação por Área Técnica</div>
           <div class="card-body">
-            <div class="mb-3">
-              <label class="form-label small fw-bold">Parecer do(a) Gestor(a)</label>
-              <select id="selParecer" class="form-select form-select-sm" required>
-                <option value="">Selecione...</option>
-                <option value="ATESTAR a regularidade da prestação dos serviços, considerando o cumprimento das metas e obrigações pactuadas;">ATESTAR a regularidade da prestação dos serviços, considerando o cumprimento das metas e obrigações pactuadas;</option>
-                <option value="ATESTAR a regularidade da prestação dos serviços, COM RESSALVA, considerando o cumprimento parcial das metas e obrigações pactuadas;">ATESTAR a regularidade da prestação dos serviços, COM RESSALVA, considerando o cumprimento parcial das metas e obrigações pactuadas;</option>
-                <option value="NÃO ATESTAR a regularidade da prestação dos serviços, considerando descumprimentos e impactos negativos na execução do objeto pactuado.">NÃO ATESTAR a regularidade da prestação dos serviços, considerando descumprimentos e impactos negativos na execução do objeto pactuado.</option>
-              </select>
+            <p class="small muted">Atribua nota de <strong>0 a 10</strong> para cada critério, conforme a avaliação das coordenações de controle.</p>
+            <div id="avaliacaoBox" class="row g-3"></div>
+            <div id="secNutri" class="mt-3 hidden">
+              <h6 class="section-title">Parecer do(a) Nutricionista(a) — exclusivo do Nível Central</h6>
+              <label class="form-label small fw-bold" for="inpObsNutri">Observação do nutricionista</label>
+              <textarea id="inpObsNutri" class="form-control form-control-sm" rows="3"></textarea>
             </div>
-            <div class="mb-3">
-              <label class="form-label small fw-bold">Observações gerais</label>
-              <textarea id="txtObs" class="form-control form-control-sm" rows="2"></textarea>
+          </div>
+        </section>
+
+        <!-- Bloco 6 -->
+        <section class="card">
+          <div class="card-header">Bloco 6 – Relatório do(a) Gestor(a)</div>
+          <div class="card-body">
+            <div class="callout callout-warning mb-3">
+              O(a) Gestor(a), responsável pelo monitoramento e avaliação da execução do Termo de Colaboração, emite o seguinte parecer, considerando satisfatória a execução que alcançar, no mínimo, <strong>85 % (oitenta e cinco por cento)</strong> das metas pactuadas, sem prejuízo da análise qualitativa, encaminhando-o à Comissão de Monitoramento e Avaliação para homologação, deliberando por:
             </div>
+
             <div class="mb-3">
-              <label class="form-label small fw-bold">Descrição sumária das atividades e metas</label>
-              <textarea id="txtDesc" class="form-control form-control-sm" rows="2"></textarea>
+              <label class="form-label small fw-bold" for="txtDesc">Descrição sumária das atividades e metas</label>
+              <textarea id="txtDesc" class="form-control form-control-sm" rows="3"></textarea>
             </div>
+
             <div class="mb-3">
-              <label class="form-label small fw-bold">Análise das atividades realizadas</label>
-              <textarea id="txtAnalise" class="form-control form-control-sm" rows="2"></textarea>
+              <label class="form-label small fw-bold" for="txtAnalise">Análise detalhada das atividades realizadas</label>
+              <textarea id="txtAnalise" class="form-control form-control-sm" rows="4"></textarea>
             </div>
-            <div class="col-md-5">
-              <label class="form-label small fw-bold">Classificação da análise</label>
+
+            <div class="mb-3">
+              <label class="form-label small fw-bold" for="selClassificacao">Classificação da análise</label>
               <select id="selClassificacao" class="form-select form-select-sm">
                 <option value="">Selecione...</option>
                 <option value="Plenamente">Plenamente</option>
@@ -183,51 +398,39 @@
                 <option value="Insatisfatório">Insatisfatório</option>
               </select>
             </div>
-          </div>
-        </div>
 
-        <div id="secCentral" class="card hidden">
-          <div class="card-header">7. Nível Central</div>
-          <div class="card-body">
-            <h6 class="section-title">7.1 Regularização de locação</h6>
-            <div class="table-wrap">
-              <table class="table table-sm table-bordered">
-                <thead><tr><th>Unidade de locação</th><th style="width:100px">Dias</th><th style="width:140px">Regularização</th><th>Nota</th><th style="width:140px">Data do autorizo</th></tr></thead>
-                <tbody id="tbodyLocacao"></tbody>
-              </table>
+            <div class="mb-3">
+              <label class="form-label small fw-bold" for="selParecer">Parecer conclusivo</label>
+              <select id="selParecer" class="form-select form-select-sm" required>
+                <option value="">Selecione...</option>
+                <option value="ATESTAR a regularidade da prestação dos serviços, considerando o cumprimento das metas e obrigações pactuadas.">ATESTAR a regularidade da prestação dos serviços, considerando o cumprimento das metas e obrigações pactuadas.</option>
+                <option value="ATESTAR a regularidade da prestação dos serviços, COM RESSALVA, considerando o cumprimento parcial das metas e obrigações pactuadas.">ATESTAR a regularidade da prestação dos serviços, COM RESSALVA, considerando o cumprimento parcial das metas e obrigações pactuadas.</option>
+                <option value="NÃO ATESTAR a regularidade da prestação dos serviços, considerando descumprimentos e impactos negativos na execução do objeto pactuado.">NÃO ATESTAR a regularidade da prestação dos serviços, considerando descumprimentos e impactos negativos na execução do objeto pactuado.</option>
+              </select>
             </div>
-            <h6 class="section-title">7.2 Avaliação central</h6>
-            <div id="avaliacaoBox" class="row g-2"></div>
-            <div class="mt-2">
-              <label class="form-label small fw-bold">Observação do nutricionista</label>
-              <textarea id="inpObsNutri" class="form-control form-control-sm" rows="2"></textarea>
+
+            <div class="mb-3">
+              <label class="form-label small fw-bold" for="txtObs">Observações gerais</label>
+              <textarea id="txtObs" class="form-control form-control-sm" rows="3"></textarea>
+            </div>
+
+            <div class="callout callout-note mb-0">
+              <strong>Atenção:</strong> Fotografias, anexos complementares (em caso de risco), registros comprobatórios e demais documentos ou elementos que subsidiem as informações apresentadas neste relatório deverão ser anexados ao respectivo processo administrativo no <strong>Sistema Eletrônico de Informações (SEI)</strong>, para fins de instrução processual, registro e comprovação das atividades realizadas.
             </div>
           </div>
-        </div>
+        </section>
 
+        <!-- Ações de encerramento -->
         <div class="sticky-actions">
           <div class="d-flex align-items-center gap-2 flex-wrap">
-            <button type="button" id="btnSalvar" class="btn btn-success">Salvar lançamento</button>
-            <button type="button" id="btnPdf" class="btn btn-outline-danger hidden">Baixar PDF</button>
+            <button type="button" id="btnSalvar" class="btn btn-success">Gravar e emitir relatório</button>
+            <button type="button" id="btnPdf" class="btn btn-sm btn-outline-danger hidden">Baixar PDF</button>
+            <button type="button" id="btnLimpar" class="btn btn-outline-secondary">Limpar / Novo registro</button>
             <span id="formStatus" class="small muted"></span>
           </div>
         </div>
       </form>
 
-      <div class="card mt-3">
-        <div class="card-header d-flex justify-content-between align-items-center">
-          <span>Lançamentos recentes</span>
-          <button id="btnRecentes" class="btn btn-sm btn-outline-secondary">Atualizar</button>
-        </div>
-        <div class="card-body">
-          <div class="table-responsive">
-            <table class="table table-sm table-hover align-middle">
-              <thead><tr><th>ID</th><th>Unidade</th><th>Mês</th><th>Autor</th><th>Registro</th><th class="text-end">Ações</th></tr></thead>
-              <tbody id="tbodyRecentes"></tbody>
-            </table>
-          </div>
-        </div>
-      </div>
     </div>
   </main>
 

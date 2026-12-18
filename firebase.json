@@ -6,7 +6,10 @@
       "ignore": [
         "firebase.json",
         "**/.*",
-        "**/node_modules/**"
+        "**/node_modules/**",
+        "index.dev.html",
+        "serve_dev.py",
+        "assets/vendor/**"
       ],
       "headers": [
         {
@@ -27,7 +30,10 @@
       "ignore": [
         "firebase.json",
         "**/.*",
-        "**/node_modules/**"
+        "**/node_modules/**",
+        "index.dev.html",
+        "serve_dev.py",
+        "assets/vendor/**"
       ],
       "headers": [
         {
