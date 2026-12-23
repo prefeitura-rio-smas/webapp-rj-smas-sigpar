@@ -64,6 +64,12 @@
     </div>
 
     <div id="appArea" class="hidden">
+      <ul class="nav nav-pills mb-3 gap-2" id="mainNav">
+        <li class="nav-item"><button class="nav-link active" id="navLancamentos" type="button">Lançamentos</button></li>
+        <li class="nav-item"><button class="nav-link hidden" id="navDb" type="button">Banco de dados (admin)</button></li>
+      </ul>
+
+      <div id="viewLancamentos">
 
       <!-- ================================================================== -->
       <!-- BLOCO INICIAL — CONSULTA DE LANÇAMENTOS ANTERIORES                  -->
@@ -430,6 +436,68 @@
           </div>
         </div>
       </form>
+      </div>
+
+
+      <!-- ================================================================== -->
+      <!-- AMBIENTE DE EDIÇÃO DO BANCO (SOMENTE ADMIN)                        -->
+      <!-- ================================================================== -->
+      <section id="viewDb" class="hidden">
+        <div class="card">
+          <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <span>Ambiente de edição do banco de dados</span>
+            <span class="badge text-bg-warning">Acesso restrito: admin</span>
+          </div>
+          <div class="card-body">
+            <div class="callout callout-warning mb-3">
+              <strong>Atenção:</strong> alterações aqui gravam direto no banco (fonte da verdade). Use para manutenção de cadastros/listas. Lançamentos, audit log e backups são exibidos apenas para consulta.
+            </div>
+            <div class="row g-2 align-items-end mb-3">
+              <div class="col-md-4">
+                <label class="form-label small fw-bold" for="dbTabela">Lista / tabela</label>
+                <select id="dbTabela" class="form-select form-select-sm"></select>
+              </div>
+              <div class="col-md-4">
+                <label class="form-label small fw-bold" for="dbBusca">Busca</label>
+                <input id="dbBusca" class="form-control form-control-sm" placeholder="Filtrar registros..." autocomplete="off">
+              </div>
+              <div class="col-auto">
+                <button id="btnDbBuscar" class="btn btn-sm btn-primary" type="button">Buscar</button>
+                <button id="btnDbNovo" class="btn btn-sm btn-success" type="button">Novo registro</button>
+                <button id="btnDbAtualizar" class="btn btn-sm btn-outline-secondary" type="button">Atualizar</button>
+              </div>
+            </div>
+
+            <div id="dbEditorWrap" class="card mb-3 hidden">
+              <div class="card-header" id="dbEditorTitle">Registro</div>
+              <div class="card-body">
+                <div id="dbFormFields" class="row g-2"></div>
+                <div class="d-flex gap-2 mt-3 flex-wrap">
+                  <button id="btnDbSalvar" class="btn btn-sm btn-success" type="button">Salvar</button>
+                  <button id="btnDbCancelar" class="btn btn-sm btn-outline-secondary" type="button">Cancelar</button>
+                  <span id="dbFormStatus" class="small muted"></span>
+                </div>
+              </div>
+            </div>
+
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-1">
+              <div class="small muted" id="dbMetaInfo"></div>
+              <div class="d-flex gap-2 align-items-center">
+                <button id="dbPrev" class="btn btn-sm btn-outline-secondary" type="button">Anterior</button>
+                <span class="small muted" id="dbPageInfo"></span>
+                <button id="dbNext" class="btn btn-sm btn-outline-secondary" type="button">Próxima</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="table table-sm table-bordered table-hover align-middle">
+                <thead id="dbThead"></thead>
+                <tbody id="dbTbody"></tbody>
+              </table>
+            </div>
+            <div id="dbStatus" class="small mt-2 muted"></div>
+          </div>
+        </div>
+      </section>
 
     </div>
   </main>

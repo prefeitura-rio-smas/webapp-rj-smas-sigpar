@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .auth import get_current_user
 from .config import get_settings
 from .db import connect, init_db
+from .admin_db import router as admin_db_router
 from .launches import router as launches_router
 from .migrate import apply_migrations
 from .permissions import get_usuario, unidades_permitidas
@@ -39,6 +40,7 @@ app.add_middleware(
 )
 
 app.include_router(launches_router)
+app.include_router(admin_db_router)
 
 
 @app.middleware("http")

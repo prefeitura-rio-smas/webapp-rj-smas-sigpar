@@ -29,13 +29,13 @@ Fonte da verdade: SQLite `/var/lib/sigpar/prod/sigpar.sqlite`
 
 ## Campos sensíveis
 
-- `lancamento_postos.licenca_medica`: **dado de saúde**; Admin-only; mascarado como `Restrito` na API/PDF/tela para não-admin e no snapshot do Sheet; binário full criptografado é backlog F-D5.
+- `lancamento_postos.licenca_medica`: **dado de saúde**; Admin/Área-only; mascarado como `Restrito` na API/PDF/tela para não-admin e no snapshot do Sheet; binário full criptografado é backlog F-D5.
 - `usuarios.email`, `lancamentos.autor_email`, `audit_log.ator_email`: dados pessoais; acesso autenticado e restrito por unidade/perfil.
 - `lancamentos.observacoes`/`descricao_atividades`/`analise_atividades`: texto livre; pode conter nomes/PII; orientar preenchimento sem PII desnecessária.
 
 ## Dados derivados
 
-- `vw_unidades_permitidas`: permissões por perfil (admin/cord/user).
+- `vw_unidades_permitidas`: permissões por perfil (admin/area/cord/user); `admin` e `area` veem todas as unidades.
 - `vw_lancamentos`, `vw_lancamento_resumo`: consulta e totais; não são fonte.
 - `lancamento_veiculos`: vazio por design no legado; `veiculos_detalhe` guarda o texto.
 

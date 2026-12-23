@@ -23,7 +23,8 @@ const state = {
   editId: null,
   lastPdf: null,
   temLanches: false,
-  ultimaConsulta: {}
+  ultimaConsulta: {},
+  db: { table: "unidades", meta: null, rows: [], total: 0, offset: 0, limit: 100, q: "", editingPk: null }
 };
 
 const $ = (id) => document.getElementById(id);
@@ -61,6 +62,16 @@ function setFormStatus(msg, erro = false) {
   el.textContent = msg || "";
   el.className = "small " + (erro ? "text-danger" : "text-success");
 }
+
+function isAdminLike() { return ["admin", "area"].includes(state.me?.perfil); }
+function isDbAdmin() { return state.me?.perfil === "admin"; }
+function setDbStatus(msg, erro = false) {
+  const el = $("dbStatus");
+  if (!el) return;
+  el.textContent = msg || "";
+  el.className = "small mt-2 " + (erro ? "text-danger" : "text-muted");
+}
+function escapeHtml(v) { return esc(v ?? ""); }
 
 async function api(path, options = {}) {
   const headers = { ...(options.headers || {}) };
@@ -155,12 +166,15 @@ async function carregarMe() {
     }
   }
   state.me = me;
-  $("userEmail").textContent = me.email;
+  $("userEmail").textContent = me.email + (me.perfil ? ` (${me.perfil})` : "");
   $("btnLogout").classList.toggle("hidden", DEV_LOCAL || !auth);
   $("loginCard").classList.add("hidden");
   $("appArea").classList.remove("hidden");
+  const navDb = $("navDb");
+  if (navDb) navDb.classList.toggle("hidden", !isDbAdmin());
   preencherUnidades(me.unidades_permitidas || []);
   loadRecent();
+  if (isDbAdmin()) initDbEditor();
 }
 
 function preencherUnidades(unidades) {
@@ -306,7 +320,7 @@ function renderPostos() {
     return;
   }
   const detalhe = new Map((state.detail?.postos || []).map((p) => [p.posto_id, p]));
-  const admin = state.me?.perfil === "admin";
+  const admin = isAdminLike();
   tbody.innerHTML = postos.map((p) => {
     const hasDetail = detalhe.has(p.id);
     const d = detalhe.get(p.id) || {};
@@ -639,7 +653,7 @@ function preencherCabecalho(detalhe) {
 function coletarPayload() {
   const unidadeId = Number($("selUnidade").value);
   const mes = $("inpMes").value;
-  const admin = state.me?.perfil === "admin";
+  const admin = isAdminLike();
   const detalhePostos = [...document.querySelectorAll("#tbodyPostos tr[data-posto-id]")].map((tr) => {
     const chk = tr.querySelector(".chk-ocupado");
     const ocupado = chk.checked;
@@ -788,7 +802,7 @@ function renderResultados(rows) {
       <td class="text-end text-nowrap">
         <button class="btn btn-sm btn-outline-primary btn-editar" data-id="${r.id}">Abrir</button>
         <button class="btn btn-sm btn-outline-danger btn-pdf-recente" data-id="${r.id}">PDF</button>
-        ${state.me?.perfil === "admin" ? `<button class="btn btn-sm btn-outline-secondary btn-excluir" data-id="${r.id}">Excluir</button>` : ""}
+        ${isAdminLike() ? `<button class="btn btn-sm btn-outline-secondary btn-excluir" data-id="${r.id}">Excluir</button>` : ""}
       </td>
     </tr>`).join("");
   tbody.querySelectorAll(".btn-editar").forEach((b) => b.onclick = () => abrirEdicao(Number(b.dataset.id)));
@@ -898,6 +912,257 @@ function novo() {
 function loadRecent() { return consultar("recentes"); }
 
 // ---------------------------------------------------------------------------
+// Editor de banco (admin-only)
+// ---------------------------------------------------------------------------
+const DB_TABLE_LABELS = {
+  usuarios: "Usuários",
+  unidades: "Unidades",
+  itens_contrato: "Itens de contrato",
+  postos: "Postos",
+  insumos: "Insumos",
+  kit_operacional: "Kit operacional",
+  veiculos: "Veículos",
+  avaliacoes_servico: "Avaliações de serviço",
+  lancamentos: "Lançamentos (leitura)",
+  audit_log: "Audit log (leitura)",
+  backup_runs: "Backups (leitura)",
+  schema_meta: "Schema meta (leitura)",
+};
+
+function showView(name) {
+  const lanc = $("viewLancamentos");
+  const db = $("viewDb");
+  const navLanc = $("navLancamentos");
+  const navDb = $("navDb");
+  if (lanc) lanc.classList.toggle("hidden", name !== "lancamentos");
+  if (db) db.classList.toggle("hidden", name !== "db");
+  if (navLanc) navLanc.classList.toggle("active", name === "lancamentos");
+  if (navDb) navDb.classList.toggle("active", name === "db");
+  if (name === "db" && isDbAdmin()) carregarDbTabela();
+}
+
+async function initDbEditor() {
+  const sel = $("dbTabela");
+  if (!sel || sel.dataset.ready) return;
+  sel.dataset.ready = "1";
+  try {
+    const tabelas = await apiJson("/admin/db/tabelas");
+    sel.innerHTML = tabelas.map((t) => `<option value="${escAttr(t.name)}">${esc(t.label || t.name)}</option>`).join("");
+    sel.value = state.db.table || "unidades";
+  } catch (e) {
+    // fallback static
+    sel.innerHTML = Object.entries(DB_TABLE_LABELS).map(([k,v]) => `<option value="${k}">${esc(v)}</option>`).join("");
+  }
+}
+
+function dbInputId(col) { return `dbf_${col}`; }
+
+function dbFieldValue(col, value) {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "boolean") return value ? "1" : "0";
+  return String(value);
+}
+
+function renderDbForm() {
+  const wrap = $("dbEditorWrap");
+  const fields = $("dbFormFields");
+  const meta = state.db.meta;
+  if (!wrap || !fields || !meta) return;
+  const row = state.db.editRow || {};
+  const editable = meta.kind === "edit";
+  $("dbEditorTitle").textContent = (state.db.editingPk ? "Editar registro" : "Novo registro") + ` — ${meta.label}`;
+  $("btnDbSalvar").classList.toggle("hidden", !editable);
+  const cols = meta.columns || [];
+  const fk = meta.fk_options || {};
+  fields.innerHTML = cols.map((c) => {
+    const name = c.name;
+    const val = dbFieldValue(name, row[name]);
+    const isPk = !!c.pk;
+    const writable = !!c.writable && (!isPk || (meta.pk === "email" && !state.db.editingPk));
+    const disabled = (!writable) ? "disabled" : "";
+    const label = `${name}${isPk ? " (PK)" : ""}`;
+    let input = "";
+    const options = fk[name];
+    if (options && writable) {
+      const opts = [`<option value="">-- selecione --</option>`].concat(
+        options.map((o) => `<option value="${escAttr(String(o.value))}" ${String(o.value) === String(val) ? "selected" : ""}>${esc(String(o.label))} (${esc(String(o.value))})</option>`)
+      );
+      if (val && !options.some((o) => String(o.value) === String(val))) {
+        opts.push(`<option value="${escAttr(val)}" selected>${esc(val)} (atual)</option>`);
+      }
+      input = `<select class="form-select form-select-sm" id="${dbInputId(name)}" data-col="${escAttr(name)}" ${disabled}>${opts.join("")}</select>`;
+    } else if (options && !writable) {
+      const found = options.find((o) => String(o.value) === String(val));
+      const show = found ? `${found.label} (${found.value})` : val;
+      input = `<input class="form-control form-control-sm" id="${dbInputId(name)}" data-col="${escAttr(name)}" value="${escAttr(show)}" disabled>`;
+    } else if (c.type.toUpperCase().includes("INT") || ["REAL","NUMERIC"].includes(c.type.toUpperCase()) || name === "meta") {
+      input = `<input type="number" step="any" class="form-control form-control-sm" id="${dbInputId(name)}" data-col="${escAttr(name)}" value="${escAttr(val)}" ${disabled}>`;
+    } else {
+      const long = ["objeto","observacoes","descricao_atividades","analise_atividades","detalhe","erro","antes_json","depois_json"].includes(name);
+      if (long) {
+        input = `<textarea class="form-control form-control-sm" rows="2" id="${dbInputId(name)}" data-col="${escAttr(name)}" ${disabled}>${escapeHtml(val)}</textarea>`;
+      } else {
+        input = `<input class="form-control form-control-sm" id="${dbInputId(name)}" data-col="${escAttr(name)}" value="${escAttr(val)}" ${disabled}>`;
+      }
+    }
+    return `<div class="col-md-4 col-lg-3">
+      <label class="form-label small fw-bold" for="${dbInputId(name)}">${esc(label)}</label>
+      ${input}
+    </div>`;
+  }).join("");
+  wrap.classList.remove("hidden");
+}
+
+function abrirDbNovo() {
+  if (!state.db.meta || state.db.meta.kind !== "edit") return;
+  state.db.editingPk = null;
+  state.db.editRow = {};
+  // sensible defaults
+  if (state.db.table === "usuarios") state.db.editRow = { ativo: 1, meta: 0, perfil: "user" };
+  if (["unidades","postos","insumos","kit_operacional"].includes(state.db.table)) state.db.editRow = { ativo: 1 };
+  renderDbForm();
+  setDbStatus("Novo registro.");
+}
+
+async function abrirDbEdicao(pk) {
+  try {
+    setDbStatus("Carregando registro...");
+    const row = await apiJson(`/admin/db/${encodeURIComponent(state.db.table)}/${encodeURIComponent(String(pk))}`);
+    state.db.editingPk = pk;
+    state.db.editRow = row;
+    renderDbForm();
+    setDbStatus(`Editando ${state.db.meta?.pk}=${pk}`);
+  } catch (e) {
+    setDbStatus("Erro: " + (e.data?.detail || e.message), true);
+  }
+}
+
+function fecharDbForm() {
+  state.db.editingPk = null;
+  state.db.editRow = null;
+  $("dbEditorWrap")?.classList.add("hidden");
+  $("dbFormStatus").textContent = "";
+}
+
+function coletarDbForm() {
+  const meta = state.db.meta;
+  const data = {};
+  for (const c of (meta?.columns || [])) {
+    const el = $(dbInputId(c.name));
+    if (!el || el.disabled) continue;
+    let v = el.value;
+    if (v === "") v = null;
+    data[c.name] = v;
+  }
+  return data;
+}
+
+async function salvarDbRegistro() {
+  if (!state.db.meta || state.db.meta.kind !== "edit") return;
+  const data = coletarDbForm();
+  const pk = state.db.editingPk;
+  const url = pk == null
+    ? `/admin/db/${encodeURIComponent(state.db.table)}`
+    : `/admin/db/${encodeURIComponent(state.db.table)}/${encodeURIComponent(String(pk))}`;
+  const method = pk == null ? "POST" : "PUT";
+  $("dbFormStatus").textContent = "Salvando...";
+  try {
+    await apiJson(url, { method, body: JSON.stringify({ data }) });
+    $("dbFormStatus").textContent = "Salvo.";
+    fecharDbForm();
+    await carregarDbRegistros();
+    setDbStatus("Registro salvo.");
+  } catch (e) {
+    $("dbFormStatus").textContent = "Erro: " + (e.data?.detail || e.message);
+  }
+}
+
+async function toggleDbAtivo(pk) {
+  if (!confirm(`Alternar ativo/excluir registro ${pk}?`)) return;
+  try {
+    await apiJson(`/admin/db/${encodeURIComponent(state.db.table)}/${encodeURIComponent(String(pk))}`, { method: "DELETE" });
+    await carregarDbRegistros();
+    setDbStatus("Registro atualizado.");
+  } catch (e) {
+    setDbStatus("Erro: " + (e.data?.detail || e.message), true);
+  }
+}
+
+function renderDbTable() {
+  const meta = state.db.meta;
+  const thead = $("dbThead");
+  const tbody = $("dbTbody");
+  if (!meta || !thead || !tbody) return;
+  const cols = (meta.columns || []).map((c) => c.name);
+  const editable = meta.kind === "edit";
+  thead.innerHTML = `<tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}${editable ? '<th style="width:140px">Ações</th>' : ''}</tr>`;
+  const rows = state.db.rows || [];
+  if (!rows.length) {
+    tbody.innerHTML = `<tr><td colspan="${cols.length + (editable?1:0)}" class="text-muted">Nenhum registro.</td></tr>`;
+  } else {
+    tbody.innerHTML = rows.map((r) => {
+      const pkVal = r[meta.pk];
+      const tds = cols.map((c) => {
+        let v = r[c];
+        if (v === null || v === undefined) v = "";
+        let s = String(v);
+        if (s.length > 80) s = s.slice(0, 77) + "...";
+        return `<td class="small">${esc(s)}</td>`;
+      }).join("");
+      const actions = editable ? `<td class="text-end text-nowrap">
+        <button class="btn btn-sm btn-outline-primary db-edit" data-pk="${escAttr(String(pkVal))}">Editar</button>
+        ${Object.prototype.hasOwnProperty.call(r, 'ativo') ? `<button class="btn btn-sm btn-outline-secondary db-toggle" data-pk="${escAttr(String(pkVal))}">${String(r.ativo) === '1' || r.ativo === 1 ? 'Desativar' : 'Ativar'}</button>` : `<button class="btn btn-sm btn-outline-danger db-toggle" data-pk="${escAttr(String(pkVal))}">Excluir</button>`}
+      </td>` : "";
+      return `<tr>${tds}${actions}</tr>`;
+    }).join("");
+  }
+  tbody.querySelectorAll(".db-edit").forEach((b) => b.onclick = () => abrirDbEdicao(b.dataset.pk));
+  tbody.querySelectorAll(".db-toggle").forEach((b) => b.onclick = () => toggleDbAtivo(b.dataset.pk));
+
+  const total = state.db.total || 0;
+  const offset = state.db.offset || 0;
+  const limit = state.db.limit || 100;
+  const from = total ? offset + 1 : 0;
+  const to = Math.min(offset + rows.length, total);
+  $("dbPageInfo").textContent = `${from}-${to} de ${total}`;
+  $("dbMetaInfo").textContent = `${meta.label} — ${meta.kind === 'edit' ? 'editável' : 'somente leitura'} (PK: ${meta.pk})`;
+}
+
+async function carregarDbMeta() {
+  state.db.meta = await apiJson(`/admin/db/${encodeURIComponent(state.db.table)}/meta`);
+}
+
+async function carregarDbRegistros() {
+  const q = $("dbBusca")?.value?.trim() || "";
+  state.db.q = q;
+  const params = new URLSearchParams({
+    limit: String(state.db.limit || 100),
+    offset: String(state.db.offset || 0),
+  });
+  if (q) params.set("q", q);
+  const data = await apiJson(`/admin/db/${encodeURIComponent(state.db.table)}?${params.toString()}`);
+  state.db.rows = data.rows || [];
+  state.db.total = data.total || 0;
+  renderDbTable();
+}
+
+async function carregarDbTabela(resetOffset = true) {
+  if (!isDbAdmin()) return;
+  const sel = $("dbTabela");
+  if (sel && sel.value) state.db.table = sel.value;
+  if (resetOffset) state.db.offset = 0;
+  try {
+    setDbStatus("Carregando...");
+    await carregarDbMeta();
+    await carregarDbRegistros();
+    fecharDbForm();
+    setDbStatus("");
+  } catch (e) {
+    setDbStatus("Erro: " + (e.data?.detail || e.message), true);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Eventos e boot
 // ---------------------------------------------------------------------------
 $("btnLogin").onclick = entrar;
@@ -916,6 +1181,29 @@ $("inpMes").onchange = () => { state.detail = null; state.editId = null; esconde
 $("inpLanchesPrev").addEventListener("input", atualizarAtingLanches);
 $("inpLanchesExec").addEventListener("input", atualizarAtingLanches);
 $("consultaId").addEventListener("keydown", (e) => { if (e.key === "Enter") consultar("id"); });
+
+const navLanc = $("navLancamentos");
+const navDb = $("navDb");
+if (navLanc) navLanc.onclick = () => showView("lancamentos");
+if (navDb) navDb.onclick = () => showView("db");
+const dbTabela = $("dbTabela");
+if (dbTabela) dbTabela.onchange = () => carregarDbTabela(true);
+const btnDbBuscar = $("btnDbBuscar");
+if (btnDbBuscar) btnDbBuscar.onclick = () => carregarDbTabela(true);
+const btnDbAtualizar = $("btnDbAtualizar");
+if (btnDbAtualizar) btnDbAtualizar.onclick = () => carregarDbTabela(false);
+const btnDbNovo = $("btnDbNovo");
+if (btnDbNovo) btnDbNovo.onclick = abrirDbNovo;
+const btnDbSalvar = $("btnDbSalvar");
+if (btnDbSalvar) btnDbSalvar.onclick = salvarDbRegistro;
+const btnDbCancelar = $("btnDbCancelar");
+if (btnDbCancelar) btnDbCancelar.onclick = fecharDbForm;
+const dbBusca = $("dbBusca");
+if (dbBusca) dbBusca.addEventListener("keydown", (e) => { if (e.key === "Enter") carregarDbTabela(true); });
+const dbPrev = $("dbPrev");
+if (dbPrev) dbPrev.onclick = () => { state.db.offset = Math.max(0, (state.db.offset || 0) - (state.db.limit || 100)); carregarDbRegistros().catch((e)=>setDbStatus(e.message,true)); };
+const dbNext = $("dbNext");
+if (dbNext) dbNext.onclick = () => { const next = (state.db.offset || 0) + (state.db.limit || 100); if (next < (state.db.total||0)) { state.db.offset = next; carregarDbRegistros().catch((e)=>setDbStatus(e.message,true)); } };
 
 (async function boot() {
   if (DEV_LOCAL) {

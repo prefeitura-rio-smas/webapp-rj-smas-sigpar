@@ -40,7 +40,7 @@ def test_health():
     assert r.status_code == 200
     body = r.json()
     assert body["ok"] is True
-    assert body["schema_version"] == "1"
+    assert body["schema_version"] == "2"
 
 
 def test_me_admin_ve_todas_as_unidades():

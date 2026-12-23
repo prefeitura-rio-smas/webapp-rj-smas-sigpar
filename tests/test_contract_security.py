@@ -60,7 +60,7 @@ def test_health_contract_e_headers():
     assert set(body) == {"ok", "app", "version", "schema_version", "db"}
     assert body["ok"] is True
     assert body["db"] == "ok"
-    assert body["schema_version"] == "1"
+    assert body["schema_version"] == "2"
     assert r.headers["x-content-type-options"] == "nosniff"
     assert r.headers["x-frame-options"] == "DENY"
     assert r.headers["referrer-policy"] == "no-referrer"

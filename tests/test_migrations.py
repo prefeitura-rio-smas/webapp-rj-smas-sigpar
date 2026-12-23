@@ -8,7 +8,7 @@ from app.migrate import apply_migrations
 def test_migrations_aplicam_e_sao_idempotentes():
     db = str(Path(tempfile.mkdtemp(prefix="sigpar-mig-")) / "sigpar.sqlite")
     applied = apply_migrations(db)
-    assert applied == [1]
+    assert applied == [1, 2]
 
     con = sqlite3.connect(db)
     try:
@@ -24,6 +24,6 @@ def test_migrations_aplicam_e_sao_idempotentes():
     finally:
         con.close()
 
-    assert version == "1"
+    assert version == "2"
     assert {"unidades", "usuarios", "lancamentos", "lancamento_insumos"} <= tabelas
     assert apply_migrations(db) == []

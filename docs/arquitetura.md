@@ -28,7 +28,8 @@ FastAPI :3103 (uvicorn, 1 worker)
 | Experiência | HTML/CSS/JS estático no Firebase Hosting; Bootstrap; views de lançamento, consulta e consolidado |
 | Identidade | Firebase Auth Google; API confere `email_verified` + allowlist `usuarios` |
 | API | FastAPI, Pydantic, transações SQLite, CORS restrito |
-| Domínio | Regras Admin/Cord/User, mês de referência, totais, parecer, classificação, duplicidade |
+| Domínio | Regras Admin/Área/Cord/User, mês de referência, totais, parecer, classificação, duplicidade |
+| Editor de banco (`/admin/db`) | Somente `admin`: visualiza/gerencia cadastros/listas via whitelist; `area` tem permissões de negócio de admin, mas sem acesso ao editor |
 | Persistência | SQLite (WAL, foreign_keys, busy_timeout); schema versionado |
 | Relatórios | Template HTML/CSS herdado do GAS; render via Chromium; download |
 | Backup | Job diário exporta todas as tabelas para uma planilha Google; `restore_from_sheet.py` |
@@ -58,6 +59,6 @@ FastAPI :3103 (uvicorn, 1 worker)
 ## Limitações conhecidas (MVP)
 
 - Backup só em Sheet: RPO de até 24h; restore depende do snapshot (testar).
-- Sem envio de e-mail; sem telas de administração de cadastros.
+- Sem envio de e-mail; cadastros/listas editáveis apenas por `admin` na tela “Banco de dados”.
 - PDF renderizado no Chromium pode ter pequenas diferenças visuais em relação ao Google.
 - Firebase Auth Google precisa ser habilitado uma vez no console.

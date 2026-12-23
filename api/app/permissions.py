@@ -25,6 +25,24 @@ def get_usuario_ativo(email: str) -> dict:
     return usuario
 
 
+def is_admin_like(usuario: dict | None) -> bool:
+    return bool(usuario) and usuario.get("perfil") in ("admin", "area")
+
+
+def is_db_admin(usuario: dict | None) -> bool:
+    return bool(usuario) and usuario.get("perfil") == "admin"
+
+
+def exigir_admin_like(usuario: dict) -> None:
+    if not is_admin_like(usuario):
+        raise HTTPException(status_code=403, detail="apenas admin/area")
+
+
+def exigir_db_admin(usuario: dict) -> None:
+    if not is_db_admin(usuario):
+        raise HTTPException(status_code=403, detail="apenas admin pode editar o banco")
+
+
 def unidades_permitidas(email: str) -> list[dict]:
     con = connect()
     try:

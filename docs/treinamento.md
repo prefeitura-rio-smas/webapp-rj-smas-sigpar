@@ -2,7 +2,8 @@
 
 ## Público e objetivo
 
-- **Admin**: cadastros/lançamentos, exclusão, dado de saúde, visão central.
+- **Admin**: tudo de Área + tela “Banco de dados” (edição de cadastros/listas).
+- **Área**: mesmas permissões de negócio do Admin (lançamentos, exclusão, dado de saúde, visão central), sem acesso ao editor do banco.
 - **Cord/User**: lançamento e consulta da própria unidade/território.
 - **Operação/suporte**: health, backup, deploy/rollback e resposta a incidente.
 
@@ -19,14 +20,14 @@ duplicidade e escalar um incidente sem expor dados pessoais.
 ## Roteiro (60–90 min)
 
 1. **Login e perfil**: entrar com Google, conferir `/me`, unidade padrão e
-   unidades permitidas. Explicar Admin/Cord/User.
+   unidades permitidas. Explicar Admin/Área/Cord/User.
 2. **Lançamento**: escolher unidade e mês; preencher postos, insumos e veículos;
    parecer/classificação; anexos/observações; gerar PDF.
-3. **Dado de saúde**: `licenca_medica` é Admin-only; para os demais aparece
+3. **Dado de saúde**: `licenca_medica` é Admin/Área-only; para os demais aparece
    `Restrito` e não é gravado/editado. Explicar por que não se compartilha.
 4. **Duplicidade**: aviso 409; confirmar somente com ciência; o campo
    `duplicado` fica registrado para revisão.
-5. **Consulta e edição**: lista por unidade/mês/ID; edição; exclusão só Admin
+5. **Consulta e edição**: lista por unidade/mês/ID; edição; exclusão só Admin/Área
    (soft delete + audit trail).
 6. **Erros comuns**: mês inválido, posto/insumo de outra unidade, unidade sem
    permissão, sessão expirada (401), usuário inativo (403).

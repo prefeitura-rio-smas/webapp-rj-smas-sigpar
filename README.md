@@ -131,7 +131,7 @@ secrets/    chaves/credenciais (gitignored)
 
 - MVP com paridade funcional + hardening (transações, auditoria, validação).
 - SQLite é a fonte da verdade; a planilha antiga vira arquivo/exportação.
-- Perfis Admin/Cord/User mantidos; 95 usuários atuais.
+- Perfis Admin/Área/Cord/User: Área tem as mesmas permissões de negócio de Admin (inclusive dado de saúde e exclusão), mas sem acesso ao ambiente de edição do banco (`/admin/db`, somente Admin).
 - Sem envio de e-mail no MVP (PDF apenas para download).
 - Duplicidade unidade+mês permitida com aviso + audit_log.
 - Cadastros via ETL/CLI no MVP; telas de admin depois.

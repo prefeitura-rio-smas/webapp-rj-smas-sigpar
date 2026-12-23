@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from .auth import get_current_user
 from .db import connect
 from .pdf import render_pdf
-from .permissions import exigir_unidade, get_usuario_ativo, unidades_ids
+from .permissions import exigir_unidade, get_usuario_ativo, is_admin_like, unidades_ids
 
 router = APIRouter()
 
@@ -582,7 +582,7 @@ def contexto(unidade_id: int, usuario: dict = Depends(usuario_atual)) -> dict:
                 (unidade_id,),
             ).fetchall()
         ]
-        central = unidade["nome_norm"] == "nível central" and usuario["perfil"] == "admin"
+        central = unidade["nome_norm"] == "nível central" and is_admin_like(usuario)
         aluguel = []
         if central:
             aluguel = [
@@ -644,7 +644,7 @@ def listar_lancamentos(
         if mes:
             sql += " AND referencia_mes = ?"
             params.append(normalizar_mes(mes))
-        if not usuario["perfil"] == "admin":
+        if not is_admin_like(usuario):
             if not permitidas:
                 return []
             marks = ",".join("?" for _ in permitidas)
@@ -671,7 +671,7 @@ def detalhar_lancamento(
             raise HTTPException(status_code=404, detail="lancamento nao encontrado")
         exigir_unidade(usuario["email"], row["unidade_id"])
         return _carregar_completo(
-            con, lancamento_id, mask_health=usuario["perfil"] != "admin"
+            con, lancamento_id, mask_health=not is_admin_like(usuario)
         )
     finally:
         con.close()
@@ -686,8 +686,8 @@ def criar_lancamento(
     con = connect()
     try:
         unidade = _unidade(con, payload.unidade_id)
-        if unidade["nome_norm"] == "nível central" and usuario["perfil"] != "admin":
-            raise HTTPException(status_code=403, detail="NÍVEL CENTRAL exige perfil admin")
+        if unidade["nome_norm"] == "nível central" and not is_admin_like(usuario):
+            raise HTTPException(status_code=403, detail="NÍVEL CENTRAL exige perfil admin/area")
         mapas = _validar_payload(con, unidade, payload)
         duplicados = _duplicados(con, payload.unidade_id, mes)
         if duplicados and not payload.confirmar_duplicado:
@@ -743,7 +743,7 @@ def criar_lancamento(
             payload,
             mapas,
             unidade,
-            pode_saude=usuario["perfil"] == "admin",
+            pode_saude=is_admin_like(usuario),
         )
         _audit(
             con,
@@ -785,8 +785,8 @@ def editar_lancamento(
         exigir_unidade(usuario["email"], payload.unidade_id)
         mes = normalizar_mes(payload.referencia_mes)
         unidade = _unidade(con, payload.unidade_id)
-        if unidade["nome_norm"] == "nível central" and usuario["perfil"] != "admin":
-            raise HTTPException(status_code=403, detail="NÍVEL CENTRAL exige perfil admin")
+        if unidade["nome_norm"] == "nível central" and not is_admin_like(usuario):
+            raise HTTPException(status_code=403, detail="NÍVEL CENTRAL exige perfil admin/area")
         mapas = _validar_payload(con, unidade, payload)
         duplicados = _duplicados(con, payload.unidade_id, mes, excluir_id=lancamento_id)
         if duplicados and not payload.confirmar_duplicado:
@@ -845,7 +845,7 @@ def editar_lancamento(
             payload,
             mapas,
             unidade,
-            pode_saude=usuario["perfil"] == "admin",
+            pode_saude=is_admin_like(usuario),
             existing_health=existing_health,
         )
         _audit(
@@ -877,8 +877,8 @@ def editar_lancamento(
 def excluir_lancamento(
     lancamento_id: int, usuario: dict = Depends(usuario_atual)
 ) -> dict:
-    if usuario["perfil"] != "admin":
-        raise HTTPException(status_code=403, detail="apenas admin pode excluir")
+    if not is_admin_like(usuario):
+        raise HTTPException(status_code=403, detail="apenas admin/area pode excluir")
     con = connect()
     try:
         row = con.execute(
@@ -921,7 +921,7 @@ def pdf_lancamento(
             raise HTTPException(status_code=404, detail="lancamento nao encontrado")
         exigir_unidade(usuario["email"], row["unidade_id"])
         data = _carregar_completo(
-            con, lancamento_id, mask_health=usuario["perfil"] != "admin"
+            con, lancamento_id, mask_health=not is_admin_like(usuario)
         )
     finally:
         con.close()

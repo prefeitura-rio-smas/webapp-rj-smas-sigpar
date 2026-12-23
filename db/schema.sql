@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS unidades (
 CREATE TABLE IF NOT EXISTS usuarios (
   email             TEXT COLLATE NOCASE PRIMARY KEY,
   nome              TEXT,
-  perfil            TEXT NOT NULL CHECK (perfil IN ('admin', 'cord', 'user')),
+  perfil            TEXT NOT NULL CHECK (perfil IN ('admin', 'cord', 'user', 'area')),
   unidade_padrao_id INTEGER REFERENCES unidades(id),
   territorio        TEXT,
   meta              REAL NOT NULL DEFAULT 0,
@@ -260,7 +260,7 @@ FROM usuarios u
 JOIN unidades un
   ON un.ativo = 1
  AND (
-      u.perfil = 'admin'
+      u.perfil IN ('admin', 'area')
    OR (u.perfil = 'cord' AND (
          un.id = u.unidade_padrao_id
       OR (un.territorio IS NOT NULL
