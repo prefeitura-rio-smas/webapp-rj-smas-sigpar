@@ -255,11 +255,11 @@
               <div class="row g-2 align-items-end">
                 <div class="col-md-3">
                   <label class="form-label small fw-bold" for="inpLanchesPrev">Meta prevista no mês</label>
-                  <input type="number" step="0.01" id="inpLanchesPrev" class="form-control form-control-sm">
+                  <input type="number" step="1" min="0" inputmode="numeric" id="inpLanchesPrev" class="form-control form-control-sm">
                 </div>
                 <div class="col-md-3">
                   <label class="form-label small fw-bold" for="inpLanchesExec">Meta executada no mês</label>
-                  <input type="number" step="0.01" id="inpLanchesExec" class="form-control form-control-sm">
+                  <input type="number" step="1" min="0" inputmode="numeric" id="inpLanchesExec" class="form-control form-control-sm">
                 </div>
                 <div class="col-md-3">
                   <label class="form-label small fw-bold" for="inpAtingLanches">Atingimento</label>
@@ -273,9 +273,9 @@
                     <thead>
                       <tr>
                         <th>Item</th>
-                        <th style="width:120px">Quantitativo</th>
-                        <th style="width:150px">Conformidade</th>
-                        <th style="width:100px">%</th>
+                        <th style="width:140px">Quantitativo</th>
+                        <th style="width:150px">Conformidade (qtd.)</th>
+                        <th style="width:110px">% conformidade</th>
                         <th>Observação</th>
                       </tr>
                     </thead>

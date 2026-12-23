@@ -36,6 +36,10 @@ const num = (v) => {
   const n = Number(String(v).replace(",", "."));
   return Number.isFinite(n) ? n : null;
 };
+const intNum = (v) => {
+  const n = num(v);
+  return n === null ? null : Math.round(n);
+};
 const pct = (v, casas = 2) => (v === null || v === undefined || !Number.isFinite(v)) ? "—" : `${v.toFixed(casas)}%`;
 const razao = (exec, prev) => (prev !== null && prev > 0 && exec !== null) ? (exec / prev) * 100 : null;
 const mesCurto = (v) => String(v || "").slice(0, 7).replace(/^(\d{4})-(\d{2})$/, "$2/$1");
@@ -257,15 +261,40 @@ function renderLanches() {
   $("lanchesNa").classList.toggle("hidden", tem);
   if (tem) {
     const l = detalhe[0] || {};
-    $("inpLanchesPrev").value = l.previsto ?? u.lanches_previstos ?? "";
-    $("inpLanchesExec").value = l.executado ?? "";
+    const hasDetail = detalhe.length > 0;
+    const prev = intNum(l.previsto ?? u.lanches_previstos ?? "");
+    const exec = hasDetail ? intNum(l.executado) : prev;
+    $("inpLanchesPrev").value = prev ?? "";
+    $("inpLanchesExec").value = exec ?? "";
+    // em edição, não sobrescrever valores salvos automaticamente
+    $("inpLanchesExec").dataset.touched = hasDetail ? "1" : "";
+  } else {
+    $("inpLanchesExec").dataset.touched = "";
   }
+  wireLanchesDefaults();
   atualizarAtingLanches();
 }
 
 function atualizarAtingLanches() {
   const valor = razao(num($("inpLanchesExec").value), num($("inpLanchesPrev").value));
   $("inpAtingLanches").value = pct(valor);
+}
+
+function wireLanchesDefaults() {
+  const prev = $("inpLanchesPrev");
+  const exec = $("inpLanchesExec");
+  if (!prev || !exec || prev.dataset.wired) return;
+  prev.dataset.wired = "1";
+  prev.addEventListener("input", () => {
+    if (exec.dataset.touched !== "1") exec.value = prev.value;
+    atualizarAtingLanches();
+    syncKitDefaultsFromMeta();
+  });
+  exec.addEventListener("input", () => {
+    exec.dataset.touched = "1";
+    atualizarAtingLanches();
+    syncKitDefaultsFromMeta();
+  });
 }
 
 function renderPostos() {
@@ -279,8 +308,9 @@ function renderPostos() {
   const detalhe = new Map((state.detail?.postos || []).map((p) => [p.posto_id, p]));
   const admin = state.me?.perfil === "admin";
   tbody.innerHTML = postos.map((p) => {
+    const hasDetail = detalhe.has(p.id);
     const d = detalhe.get(p.id) || {};
-    const ocupado = d.ocupado ? "checked" : "";
+    const ocupado = (hasDetail ? !!d.ocupado : true) ? "checked" : "";
     const desempenho = d.desempenho || "Satisfatório";
     const licenca = d.licenca_medica || "Não";
     const licencaCell = admin
@@ -347,21 +377,30 @@ function renderInsumos() {
   }
   const detalhe = new Map((state.detail?.insumos || []).map((i) => [i.insumo_id, i]));
   tbody.innerHTML = insumos.map((i) => {
+    const hasDetail = detalhe.has(i.id);
     const d = detalhe.get(i.id) || {};
-    const prev = d.previsto ?? i.previsao ?? "";
-    const exec = d.executado ?? "";
+    const prev = intNum(d.previsto ?? i.previsao ?? "");
+    const exec = hasDetail ? intNum(d.executado) : prev;
     return `<tr data-insumo-id="${i.id}">
       <td>${esc(i.subitem || "-")}</td>
       <td>${esc(i.descricao)}</td>
-      <td><input type="number" step="0.01" class="form-control form-control-sm inp-prev" value="${prev}"></td>
-      <td><input type="number" step="0.01" class="form-control form-control-sm inp-exec" value="${exec}"></td>
+      <td><input type="number" step="1" min="0" inputmode="numeric" class="form-control form-control-sm inp-prev" value="${prev ?? ""}"></td>
+      <td><input type="number" step="1" min="0" inputmode="numeric" class="form-control form-control-sm inp-exec" value="${exec ?? ""}"></td>
       <td class="cell-ating text-end">—</td>
     </tr>`;
   }).join("");
   tbody.querySelectorAll("tr[data-insumo-id]").forEach((tr) => {
-    tr.querySelectorAll(".inp-prev, .inp-exec").forEach((inp) =>
-      inp.addEventListener("input", atualizarInsumos)
-    );
+    const prevInp = tr.querySelector(".inp-prev");
+    const execInp = tr.querySelector(".inp-exec");
+    prevInp.addEventListener("input", () => {
+      // mantém executado igual ao previsto por padrão quando o usuário ajusta o previsto
+      if (execInp.dataset.touched !== "1") execInp.value = prevInp.value;
+      atualizarInsumos();
+    });
+    execInp.addEventListener("input", () => {
+      execInp.dataset.touched = "1";
+      atualizarInsumos();
+    });
   });
   atualizarInsumos();
 }
@@ -392,23 +431,31 @@ function renderVeiculos() {
   }
   const detalhe = new Map((state.detail?.veiculos || []).map((v) => [v.veiculo_id, v]));
   tbody.innerHTML = veiculos.map((v) => {
+    const hasDetail = detalhe.has(v.id);
     const d = detalhe.get(v.id) || {};
+    const prev = intNum(d.previsto);
+    const exec = hasDetail ? intNum(d.executado) : prev;
     return `<tr data-veiculo-id="${v.id}">
       <td>${esc(v.nome)}</td>
-      <td><input type="number" step="0.01" class="form-control form-control-sm inp-veic-prev" value="${d.previsto ?? ""}"></td>
-      <td><input type="number" step="0.01" class="form-control form-control-sm inp-veic-exec" value="${d.executado ?? ""}"></td>
+      <td><input type="number" step="1" min="0" inputmode="numeric" class="form-control form-control-sm inp-veic-prev" value="${prev ?? ""}"></td>
+      <td><input type="number" step="1" min="0" inputmode="numeric" class="form-control form-control-sm inp-veic-exec" value="${exec ?? ""}"></td>
       <td class="cell-veic-ating text-end">—</td>
     </tr>`;
   }).join("");
   tbody.querySelectorAll("tr[data-veiculo-id]").forEach((tr) => {
-    tr.querySelectorAll(".inp-veic-prev, .inp-veic-exec").forEach((inp) =>
-      inp.addEventListener("input", () => {
-        const prev = num(tr.querySelector(".inp-veic-prev").value);
-        const exec = num(tr.querySelector(".inp-veic-exec").value);
-        tr.querySelector(".cell-veic-ating").textContent = pct(razao(exec, prev));
-      })
-    );
-    tr.querySelector(".inp-veic-prev").dispatchEvent(new Event("input"));
+    const prevInp = tr.querySelector(".inp-veic-prev");
+    const execInp = tr.querySelector(".inp-veic-exec");
+    const recalc = () => {
+      const prev = num(prevInp.value);
+      const exec = num(execInp.value);
+      tr.querySelector(".cell-veic-ating").textContent = pct(razao(exec, prev));
+    };
+    prevInp.addEventListener("input", () => {
+      if (execInp.dataset.touched !== "1") execInp.value = prevInp.value;
+      recalc();
+    });
+    execInp.addEventListener("input", () => { execInp.dataset.touched = "1"; recalc(); });
+    recalc();
   });
 }
 
@@ -435,19 +482,56 @@ function renderKit() {
   const catalogo = state.ctx.kit || [];
   const itens = catalogo.map((k) => k.descricao);
   for (const k of state.detail?.kit || []) if (!itens.includes(k.item)) itens.push(k.item);
-  const admin = state.me?.perfil === "admin";
-  const qtdPadrao = state.ctx.unidade.lanches_previstos || "";
+  const metaExec = intNum($("inpLanchesExec").value) ?? intNum(state.ctx.unidade.lanches_previstos) ?? 0;
   $("tbodyKit").innerHTML = itens.map((item) => {
+    const hasDetail = detalhePorItem.has(item);
     const d = detalhePorItem.get(item) || {};
-    const qtd = d.quantitativo ?? qtdPadrao;
+    const qtd = hasDetail ? intNum(d.quantitativo) : metaExec;
+    const conf = hasDetail ? intNum(d.conformidade) : qtd;
+    const pctVal = (qtd !== null && qtd > 0 && conf !== null) ? (conf / qtd) * 100 : (hasDetail ? num(d.percentual) : (qtd === 0 ? null : 100));
+    const touched = hasDetail ? ' data-touched="1"' : "";
     return `<tr data-item="${escAttr(item)}">
       <td>${esc(item)}</td>
-      <td><input type="number" step="0.01" class="form-control form-control-sm inp-kit-qtd" value="${qtd}"></td>
-      <td><input type="text" class="form-control form-control-sm inp-kit-conf" value="${escAttr(d.conformidade || "")}" ${admin ? "" : "disabled"}></td>
-      <td><input type="number" step="0.01" class="form-control form-control-sm inp-kit-pct" value="${d.percentual ?? ""}" ${admin ? "" : "disabled"}></td>
+      <td><input type="number" step="1" min="0" inputmode="numeric" class="form-control form-control-sm inp-kit-qtd" value="${qtd ?? ""}"${touched}></td>
+      <td><input type="number" step="1" min="0" inputmode="numeric" class="form-control form-control-sm inp-kit-conf" value="${conf ?? ""}"${touched}></td>
+      <td><input type="text" class="form-control form-control-sm inp-kit-pct" value="${pct(pctVal)}" readonly tabindex="-1"></td>
       <td><input type="text" class="form-control form-control-sm inp-kit-obs" value="${escAttr(d.obs || "")}"></td>
     </tr>`;
   }).join("");
+  $("tbodyKit").querySelectorAll("tr[data-item]").forEach((tr) => {
+    const qtdInp = tr.querySelector(".inp-kit-qtd");
+    const confInp = tr.querySelector(".inp-kit-conf");
+    const pctInp = tr.querySelector(".inp-kit-pct");
+    const recalc = () => {
+      const q = intNum(qtdInp.value);
+      const c = intNum(confInp.value);
+      pctInp.value = pct((q !== null && q > 0 && c !== null) ? (c / q) * 100 : null);
+    };
+    qtdInp.addEventListener("input", () => {
+      qtdInp.dataset.touched = "1";
+      if (confInp.dataset.touched !== "1") confInp.value = qtdInp.value;
+      recalc();
+    });
+    confInp.addEventListener("input", () => { confInp.dataset.touched = "1"; recalc(); });
+    recalc();
+  });
+}
+
+function syncKitDefaultsFromMeta() {
+  const metaExec = intNum($("inpLanchesExec").value);
+  if (metaExec === null) return;
+  document.querySelectorAll("#tbodyKit tr[data-item]").forEach((tr) => {
+    const qtdInp = tr.querySelector(".inp-kit-qtd");
+    const confInp = tr.querySelector(".inp-kit-conf");
+    if (!qtdInp || !confInp) return;
+    if (qtdInp.dataset.touched !== "1") {
+      qtdInp.value = metaExec;
+      if (confInp.dataset.touched !== "1") confInp.value = metaExec;
+      const q = intNum(qtdInp.value);
+      const c = intNum(confInp.value);
+      tr.querySelector(".inp-kit-pct").value = pct((q !== null && q > 0 && c !== null) ? (c / q) * 100 : null);
+    }
+  });
 }
 
 const AVALIACOES = [
@@ -569,22 +653,27 @@ function coletarPayload() {
   });
   const detalheInsumos = [...document.querySelectorAll("#tbodyInsumos tr[data-insumo-id]")].map((tr) => ({
     insumo_id: Number(tr.dataset.insumoId),
-    previsto: num(tr.querySelector(".inp-prev").value),
-    executado: num(tr.querySelector(".inp-exec").value)
+    previsto: intNum(tr.querySelector(".inp-prev").value),
+    executado: intNum(tr.querySelector(".inp-exec").value)
   }));
   const detalheVeiculos = [...document.querySelectorAll("#tbodyVeiculos tr[data-veiculo-id]")].map((tr) => ({
     veiculo_id: Number(tr.dataset.veiculoId),
-    previsto: num(tr.querySelector(".inp-veic-prev").value),
-    executado: num(tr.querySelector(".inp-veic-exec").value)
+    previsto: intNum(tr.querySelector(".inp-veic-prev").value),
+    executado: intNum(tr.querySelector(".inp-veic-exec").value)
   }));
   const composicaoKit = state.temLanches
-    ? [...document.querySelectorAll("#tbodyKit tr[data-item]")].map((tr) => ({
-        item: tr.dataset.item,
-        quantitativo: num(tr.querySelector(".inp-kit-qtd").value),
-        conformidade: tr.querySelector(".inp-kit-conf").disabled ? null : (tr.querySelector(".inp-kit-conf").value || null),
-        percentual: tr.querySelector(".inp-kit-pct").disabled ? null : num(tr.querySelector(".inp-kit-pct").value),
-        obs: tr.querySelector(".inp-kit-obs").value || null
-      }))
+    ? [...document.querySelectorAll("#tbodyKit tr[data-item]")].map((tr) => {
+        const qtd = intNum(tr.querySelector(".inp-kit-qtd").value);
+        const conf = intNum(tr.querySelector(".inp-kit-conf").value);
+        const pctCalc = (qtd !== null && qtd > 0 && conf !== null) ? (conf / qtd) * 100 : null;
+        return {
+          item: tr.dataset.item,
+          quantitativo: qtd,
+          conformidade: conf === null ? null : String(conf),
+          percentual: pctCalc,
+          obs: tr.querySelector(".inp-kit-obs").value || null
+        };
+      })
     : [];
   let locacao = [];
   let avaliacao = null;
@@ -610,8 +699,8 @@ function coletarPayload() {
     unidade_id: unidadeId,
     referencia_mes: mes ? mes + "-01" : "",
     tem_lanches: state.temLanches,
-    lanches_previsto: state.temLanches ? (num($("inpLanchesPrev").value) ?? 0) : 0,
-    lanches_executado: state.temLanches ? num($("inpLanchesExec").value) : null,
+    lanches_previsto: state.temLanches ? (intNum($("inpLanchesPrev").value) ?? 0) : 0,
+    lanches_executado: state.temLanches ? intNum($("inpLanchesExec").value) : null,
     parecer_opcao: $("selParecer").value,
     observacoes: $("txtObs").value,
     descricao_atividades: $("txtDesc").value,
