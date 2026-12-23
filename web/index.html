@@ -66,6 +66,7 @@
     <div id="appArea" class="hidden">
       <ul class="nav nav-pills mb-3 gap-2" id="mainNav">
         <li class="nav-item"><button class="nav-link active" id="navLancamentos" type="button">Lançamentos</button></li>
+        <li class="nav-item"><button class="nav-link hidden" id="navPainel" type="button">Gerenciamento: Área Técnica</button></li>
         <li class="nav-item"><button class="nav-link hidden" id="navDb" type="button">Banco de dados (admin)</button></li>
       </ul>
 
@@ -437,6 +438,71 @@
         </div>
       </form>
       </div>
+
+      <!-- ================================================================== -->
+      <!-- GERENCIAMENTO: ÁREA TÉCNICA (ADMIN / ÁREA)                         -->
+      <!-- ================================================================== -->
+      <section id="viewPainel" class="hidden">
+        <div class="card">
+          <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <span>Gerenciamento: Área Técnica</span>
+            <span class="badge text-bg-primary">Admin / Área</span>
+          </div>
+          <div class="card-body">
+            <div class="callout mb-3">
+              Visão consolidada dos preenchimentos do <strong>Bloco 4</strong> de todas as unidades. Selecione o mês e o item para conferir; use “Editar/ corrigir” para alterar o registro da unidade (a correção é salva no banco).
+            </div>
+            <div class="row g-2 align-items-end mb-3">
+              <div class="col-md-3">
+                <label class="form-label small fw-bold" for="painelMes">Mês de referência</label>
+                <input type="month" id="painelMes" class="form-control form-control-sm">
+              </div>
+              <div class="col-md-4">
+                <label class="form-label small fw-bold" for="painelBloco">Item do Bloco 4</label>
+                <select id="painelBloco" class="form-select form-select-sm">
+                  <option value="geral">Visão geral (resumo)</option>
+                  <option value="pessoal">4.1 Pessoal</option>
+                  <option value="operacional">4.2 Operacional</option>
+                  <option value="insumos">4.3 Insumos</option>
+                  <option value="locacao">4.4 Locação de Imóveis</option>
+                </select>
+              </div>
+              <div class="col-md-3">
+                <label class="form-label small fw-bold" for="painelBusca">Buscar unidade</label>
+                <input id="painelBusca" class="form-control form-control-sm" placeholder="Nome, tipo ou território">
+              </div>
+              <div class="col-auto">
+                <button id="btnPainelCarregar" class="btn btn-sm btn-primary" type="button">Carregar</button>
+              </div>
+            </div>
+
+            <div id="painelResumo" class="row g-2 mb-3"></div>
+
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-1">
+              <h6 class="section-title mb-0">Unidades (consulta geral)</h6>
+              <span id="painelStatus" class="small muted"></span>
+            </div>
+            <div class="table-wrap">
+              <table class="table table-sm table-bordered table-hover align-middle">
+                <thead id="painelThead"></thead>
+                <tbody id="painelTbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div id="painelDetalheCard" class="card hidden">
+          <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <span id="painelDetalheTitulo">Detalhe do registro</span>
+            <div class="d-flex gap-2">
+              <button id="btnPainelEditar" class="btn btn-sm btn-success hidden" type="button">Editar / corrigir registro</button>
+              <button id="btnPainelPdf" class="btn btn-sm btn-outline-danger hidden" type="button">PDF</button>
+              <button id="btnPainelFechar" class="btn btn-sm btn-outline-secondary" type="button">Fechar</button>
+            </div>
+          </div>
+          <div class="card-body" id="painelDetalheBody"></div>
+        </div>
+      </section>
 
       <!-- ================================================================== -->
       <!-- AMBIENTE DE EDIÇÃO DO BANCO (SOMENTE ADMIN)                        -->

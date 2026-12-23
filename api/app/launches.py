@@ -488,6 +488,20 @@ def _carregar_completo(
     if avaliacao:
         avaliacao.pop("lancamento_id", None)
 
+    postos_total = lanc.get("postos_total") or 0
+    postos_ocupados = lanc.get("postos_ocupados") or 0
+    lanches_prev = lanc.get("lanches_previsto") or 0
+    lanches_exec = lanc.get("lanches_executado") or 0
+    bloco4 = {
+        "postos_total": postos_total,
+        "postos_ocupados": postos_ocupados,
+        "postos_pct": (postos_ocupados / postos_total) if postos_total else None,
+        "lanches_previsto": lanches_prev,
+        "lanches_executado": lanches_exec,
+        "lanches_pct": (lanches_exec / lanches_prev) if lanches_prev else None,
+        "insumos_percentual": lanc.get("insumos_percentual"),
+        "veiculos_detalhe": lanc.get("veiculos_detalhe"),
+    }
     return {
         "lancamento": lanc,
         "unidade": unidade,
@@ -500,6 +514,7 @@ def _carregar_completo(
         "kit": kit,
         "locacao": locacao,
         "avaliacao_central": avaliacao,
+        "bloco4": bloco4,
     }
 
 
@@ -610,6 +625,146 @@ def contexto(unidade_id: int, usuario: dict = Depends(usuario_atual)) -> dict:
             "pode_central": central,
             "unidades_aluguel": aluguel,
         }
+    finally:
+        con.close()
+
+
+@router.get("/painel/area")
+def painel_area(
+    mes: str = Query(...),
+    usuario: dict = Depends(usuario_atual),
+) -> dict:
+    if not is_admin_like(usuario):
+        raise HTTPException(status_code=403, detail="apenas admin/area")
+    mes_norm = normalizar_mes(mes)
+    con = connect()
+    try:
+        permitidas = unidades_ids(usuario["email"])
+        if not permitidas:
+            return {
+                "mes": mes_norm,
+                "totais": {
+                    "unidades": 0, "lancadas": 0, "pendentes": 0, "duplicadas": 0,
+                    "postos_ocupados": 0, "postos_total": 0, "postos_pct": None,
+                    "lanches_executado": 0, "lanches_previsto": 0, "lanches_pct": None,
+                    "insumos_media": None,
+                },
+                "unidades": [],
+            }
+
+        marks = ",".join("?" for _ in permitidas)
+        unidades = [
+            dict(r)
+            for r in con.execute(
+                f"SELECT id, nome, tipo, territorio FROM unidades WHERE id IN ({marks}) AND ativo = 1 ORDER BY nome",
+                sorted(permitidas),
+            ).fetchall()
+        ]
+
+        rows = con.execute(
+            f"""
+            SELECT id, legacy_id, unidade_id, unidade_nome, referencia_mes, autor_email,
+                   criado_em, atualizado_em, duplicado, parecer_codigo, parecer_opcao,
+                   classificacao, postos_total, postos_ocupados, lanches_previsto,
+                   lanches_executado, insumos_percentual, veiculos_detalhe, status
+            FROM lancamentos
+            WHERE status = 'ativo' AND referencia_mes = ? AND unidade_id IN ({marks})
+            ORDER BY unidade_nome, criado_em DESC, id DESC
+            """,
+            [mes_norm, *sorted(permitidas)],
+        ).fetchall()
+        por_unidade: dict[int, list[dict]] = {}
+        for r in rows:
+            d = dict(r)
+            por_unidade.setdefault(d["unidade_id"], []).append(d)
+
+        itens = []
+        lancadas = pendentes = duplicadas = 0
+        postos_ocupados = postos_total = 0.0
+        lanches_exec = lanches_prev = 0.0
+        insumos_vals: list[float] = []
+        for u in unidades:
+            lancs = por_unidade.get(u["id"], [])
+            lanc = lancs[0] if lancs else None
+            status = "pendente"
+            if len(lancs) > 1:
+                status = "duplicado"
+            elif len(lancs) == 1:
+                status = "lancado"
+            if lanc:
+                lancadas += 1
+                if len(lancs) > 1:
+                    duplicadas += 1
+                pt = float(lanc.get("postos_total") or 0)
+                po = float(lanc.get("postos_ocupados") or 0)
+                lp = float(lanc.get("lanches_previsto") or 0)
+                le = float(lanc.get("lanches_executado") or 0)
+                postos_total += pt
+                postos_ocupados += po
+                lanches_prev += lp
+                lanches_exec += le
+                ins = lanc.get("insumos_percentual")
+                if ins is not None:
+                    insumos_vals.append(float(ins))
+            else:
+                pendentes += 1
+
+            def _pct(exec_v, prev_v):
+                return (exec_v / prev_v) if prev_v else None
+
+            itens.append({
+                "unidade": u,
+                "status": status,
+                "qtd_lancamentos": len(lancs),
+                "lancamentos": [
+                    {
+                        "id": x["id"],
+                        "legacy_id": x["legacy_id"],
+                        "referencia_mes": x["referencia_mes"],
+                        "autor_email": x["autor_email"],
+                        "criado_em": x["criado_em"],
+                        "atualizado_em": x["atualizado_em"],
+                        "duplicado": bool(x["duplicado"]),
+                    } for x in lancs
+                ],
+                "lancamento": None if not lanc else {
+                    "id": lanc["id"],
+                    "legacy_id": lanc["legacy_id"],
+                    "referencia_mes": lanc["referencia_mes"],
+                    "autor_email": lanc["autor_email"],
+                    "criado_em": lanc["criado_em"],
+                    "atualizado_em": lanc["atualizado_em"],
+                    "parecer_codigo": lanc["parecer_codigo"],
+                    "parecer_opcao": lanc["parecer_opcao"],
+                    "classificacao": lanc["classificacao"],
+                    "duplicado": bool(lanc["duplicado"]),
+                },
+                "bloco4": None if not lanc else {
+                    "postos_total": lanc["postos_total"],
+                    "postos_ocupados": lanc["postos_ocupados"],
+                    "postos_pct": _pct(float(lanc["postos_ocupados"] or 0), float(lanc["postos_total"] or 0)),
+                    "lanches_previsto": lanc["lanches_previsto"],
+                    "lanches_executado": lanc["lanches_executado"],
+                    "lanches_pct": _pct(float(lanc["lanches_executado"] or 0), float(lanc["lanches_previsto"] or 0)),
+                    "insumos_percentual": lanc["insumos_percentual"],
+                    "veiculos_detalhe": lanc["veiculos_detalhe"],
+                },
+            })
+
+        totais = {
+            "unidades": len(unidades),
+            "lancadas": lancadas,
+            "pendentes": pendentes,
+            "duplicadas": duplicadas,
+            "postos_ocupados": postos_ocupados,
+            "postos_total": postos_total,
+            "postos_pct": (postos_ocupados / postos_total) if postos_total else None,
+            "lanches_executado": lanches_exec,
+            "lanches_previsto": lanches_prev,
+            "lanches_pct": (lanches_exec / lanches_prev) if lanches_prev else None,
+            "insumos_media": (sum(insumos_vals) / len(insumos_vals)) if insumos_vals else None,
+        }
+        return {"mes": mes_norm, "totais": totais, "unidades": itens}
     finally:
         con.close()
 

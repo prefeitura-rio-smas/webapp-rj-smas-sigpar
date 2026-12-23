@@ -24,7 +24,8 @@ const state = {
   lastPdf: null,
   temLanches: false,
   ultimaConsulta: {},
-  db: { table: "unidades", meta: null, rows: [], total: 0, offset: 0, limit: 100, q: "", editingPk: null }
+  db: { table: "unidades", meta: null, rows: [], total: 0, offset: 0, limit: 100, q: "", editingPk: null },
+  painel: { mes: "", bloco: "geral", q: "", rows: [], totais: null, detalhe: null, detalheId: null }
 };
 
 const $ = (id) => document.getElementById(id);
@@ -172,9 +173,12 @@ async function carregarMe() {
   $("appArea").classList.remove("hidden");
   const navDb = $("navDb");
   if (navDb) navDb.classList.toggle("hidden", !isDbAdmin());
+  const navPainel = $("navPainel");
+  if (navPainel) navPainel.classList.toggle("hidden", !isAdminLike());
   preencherUnidades(me.unidades_permitidas || []);
   loadRecent();
   if (isDbAdmin()) initDbEditor();
+  if (isAdminLike()) initPainelArea();
 }
 
 function preencherUnidades(unidades) {
@@ -932,13 +936,18 @@ const DB_TABLE_LABELS = {
 function showView(name) {
   const lanc = $("viewLancamentos");
   const db = $("viewDb");
+  const painel = $("viewPainel");
   const navLanc = $("navLancamentos");
   const navDb = $("navDb");
+  const navPainel = $("navPainel");
   if (lanc) lanc.classList.toggle("hidden", name !== "lancamentos");
   if (db) db.classList.toggle("hidden", name !== "db");
+  if (painel) painel.classList.toggle("hidden", name !== "painel");
   if (navLanc) navLanc.classList.toggle("active", name === "lancamentos");
   if (navDb) navDb.classList.toggle("active", name === "db");
+  if (navPainel) navPainel.classList.toggle("active", name === "painel");
   if (name === "db" && isDbAdmin()) carregarDbTabela();
+  if (name === "painel" && isAdminLike()) carregarPainelArea();
 }
 
 async function initDbEditor() {
@@ -1163,6 +1172,235 @@ async function carregarDbTabela(resetOffset = true) {
 }
 
 // ---------------------------------------------------------------------------
+// Gerenciamento: Área Técnica (admin/area)
+// ---------------------------------------------------------------------------
+function initPainelArea() {
+  const inp = $("painelMes");
+  if (inp && !inp.value) {
+    const now = new Date();
+    inp.value = state.painel.mes || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  }
+  const bloco = $("painelBloco");
+  if (bloco) bloco.value = state.painel.bloco || "geral";
+}
+
+function setPainelStatus(msg, erro = false) {
+  const el = $("painelStatus");
+  if (!el) return;
+  el.textContent = msg || "";
+  el.className = "small " + (erro ? "text-danger" : "text-muted");
+}
+
+function pctFracao(v) {
+  if (v === null || v === undefined || !Number.isFinite(Number(v))) return "—";
+  return `${(Number(v) * 100).toFixed(2)}%`;
+}
+
+function renderPainelResumo() {
+  const box = $("painelResumo");
+  if (!box) return;
+  const t = state.painel.totais;
+  if (!t) { box.innerHTML = ""; return; }
+  const cards = [
+    ["Unidades", `${t.lancadas}/${t.unidades} lançadas`, `Pendentes: ${t.pendentes} | Duplicadas: ${t.duplicadas}`],
+    ["4.1 Pessoal", pctFracao(t.postos_pct), `${t.postos_ocupados ?? 0} / ${t.postos_total ?? 0} postos ocupados`],
+    ["4.2 Lanches", pctFracao(t.lanches_pct), `${Number(t.lanches_executado ?? 0).toLocaleString("pt-BR")} / ${Number(t.lanches_previsto ?? 0).toLocaleString("pt-BR")}`],
+    ["4.3 Insumos", pctFracao(t.insumos_media), "Média do atingimento das unidades lançadas"],
+  ];
+  box.innerHTML = cards.map(([titulo, valor, sub]) => `
+    <div class="col-md-6 col-xl-3">
+      <div class="border rounded p-2 bg-light h-100">
+        <div class="small text-muted fw-bold">${esc(titulo)}</div>
+        <div class="fs-5 fw-bold" style="color:#193257">${esc(valor)}</div>
+        <div class="small text-muted">${esc(sub)}</div>
+      </div>
+    </div>`).join("");
+}
+
+function painelLinhasFiltradas() {
+  const q = (state.painel.q || "").trim().toLowerCase();
+  const rows = state.painel.rows || [];
+  if (!q) return rows;
+  return rows.filter((r) => {
+    const u = r.unidade || {};
+    return [u.nome, u.tipo, u.territorio].some((v) => String(v || "").toLowerCase().includes(q));
+  });
+}
+
+function renderPainelTabela() {
+  const thead = $("painelThead");
+  const tbody = $("painelTbody");
+  if (!thead || !tbody) return;
+  const bloco = state.painel.bloco || "geral";
+  const colsPorBloco = {
+    geral: ["Unidade", "Situação", "4.1 Pessoal", "4.2 Lanches", "4.3 Insumos", "Parecer", "Atualização", "Ações"],
+    pessoal: ["Unidade", "Situação", "Postos ocupados", "Postos total", "% Ocupação", "Atualização", "Ações"],
+    operacional: ["Unidade", "Situação", "Lanches exec.", "Lanches prev.", "% Ating.", "Veículos", "Atualização", "Ações"],
+    insumos: ["Unidade", "Situação", "Atingimento insumos", "Parecer", "Classificação", "Atualização", "Ações"],
+    locacao: ["Unidade", "Situação", "Tipo", "Parecer", "Classificação", "Atualização", "Ações"],
+  };
+  const cols = colsPorBloco[bloco] || colsPorBloco.geral;
+  thead.innerHTML = `<tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}</tr>`;
+  const rows = painelLinhasFiltradas();
+  if (!rows.length) {
+    tbody.innerHTML = `<tr><td colspan="${cols.length}" class="text-muted">Nenhuma unidade encontrada.</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = rows.map((r) => {
+    const u = r.unidade || {};
+    const l = r.lancamento;
+    const b = r.bloco4 || {};
+    const statusBadge = r.status === "lancado"
+      ? '<span class="badge bg-success">Lançado</span>'
+      : r.status === "duplicado"
+        ? `<span class="badge bg-warning text-dark">Duplicado (${r.qtd_lancamentos || 0})</span>`
+        : '<span class="badge bg-secondary">Pendente</span>';
+    const acoes = l
+      ? `<div class="d-flex gap-1 flex-wrap">
+           <button class="btn btn-sm btn-outline-primary painel-ver" data-id="${l.id}">Ver detalhes</button>
+           <button class="btn btn-sm btn-success painel-editar" data-id="${l.id}" data-unidade="${u.id}">Editar / corrigir</button>
+           <button class="btn btn-sm btn-outline-danger painel-pdf" data-id="${l.id}">PDF</button>
+         </div>`
+      : `<button class="btn btn-sm btn-outline-primary painel-lancar" data-unidade="${u.id}">Lançar</button>`;
+    const atual = l ? esc((l.atualizado_em || l.criado_em || "").slice(0, 16)) : '<span class="text-muted">—</span>';
+    const unidadeCell = `<div class="fw-semibold">${esc(u.nome || "")}</div><div class="small text-muted">${esc(u.tipo || "")}${u.territorio ? ` · ${esc(u.territorio)}` : ""}</div>`;
+    let tds = [];
+    if (bloco === "pessoal") {
+      tds = [unidadeCell, statusBadge, esc(b.postos_ocupados ?? "—"), esc(b.postos_total ?? "—"), esc(pctFracao(b.postos_pct)), atual, acoes];
+    } else if (bloco === "operacional") {
+      tds = [unidadeCell, statusBadge, esc(b.lanches_executado ?? "—"), esc(b.lanches_previsto ?? "—"), esc(pctFracao(b.lanches_pct)), esc(b.veiculos_detalhe || "—"), atual, acoes];
+    } else if (bloco === "insumos") {
+      tds = [unidadeCell, statusBadge, esc(pctFracao(b.insumos_percentual)), esc(l?.parecer_codigo || "—"), esc(l?.classificacao || "—"), atual, acoes];
+    } else if (bloco === "locacao") {
+      tds = [unidadeCell, statusBadge, esc(u.tipo || "—"), esc(l?.parecer_codigo || "—"), esc(l?.classificacao || "—"), atual, acoes];
+    } else {
+      tds = [unidadeCell, statusBadge, esc(pctFracao(b.postos_pct)), esc(pctFracao(b.lanches_pct)), esc(pctFracao(b.insumos_percentual)), esc(l?.parecer_codigo || "—"), atual, acoes];
+    }
+    return `<tr>${tds.map((td, i) => `<td class="${i === tds.length - 1 ? "" : "small"}">${td}</td>`).join("")}</tr>`;
+  }).join("");
+
+  tbody.querySelectorAll(".painel-ver").forEach((b) => b.onclick = () => abrirPainelDetalhe(Number(b.dataset.id)));
+  tbody.querySelectorAll(".painel-editar").forEach((b) => b.onclick = () => editarDoPainel(Number(b.dataset.id)));
+  tbody.querySelectorAll(".painel-pdf").forEach((b) => b.onclick = () => baixarPdf(Number(b.dataset.id)));
+  tbody.querySelectorAll(".painel-lancar").forEach((b) => b.onclick = () => lancarDoPainel(Number(b.dataset.unidade)));
+}
+
+async function carregarPainelArea() {
+  if (!isAdminLike()) return;
+  const mesInput = $("painelMes");
+  if (mesInput && mesInput.value) state.painel.mes = mesInput.value;
+  if (!state.painel.mes) initPainelArea();
+  const mes = state.painel.mes || $("painelMes")?.value;
+  const bloco = $("painelBloco")?.value || state.painel.bloco || "geral";
+  state.painel.bloco = bloco;
+  state.painel.q = $("painelBusca")?.value || "";
+  if (!mes) { setPainelStatus("Selecione o mês de referência.", true); return; }
+  try {
+    setPainelStatus("Carregando painel...");
+    const data = await apiJson(`/painel/area?mes=${encodeURIComponent(mes)}`);
+    state.painel.rows = data.unidades || [];
+    state.painel.totais = data.totais || null;
+    state.painel.mes = (data.mes || mes).slice(0, 7);
+    if ($("painelMes")) $("painelMes").value = state.painel.mes;
+    renderPainelResumo();
+    renderPainelTabela();
+    const filtradas = painelLinhasFiltradas().length;
+    setPainelStatus(`${filtradas} unidade(s) no mês ${mesCurto(state.painel.mes)}.`);
+  } catch (e) {
+    setPainelStatus("Erro: " + (e.data?.detail || e.message), true);
+  }
+}
+
+async function abrirPainelDetalhe(id) {
+  try {
+    setPainelStatus("Carregando detalhe...");
+    const d = await apiJson(`/lancamentos/${id}`);
+    state.painel.detalhe = d;
+    state.painel.detalheId = id;
+    renderPainelDetalhe();
+    setPainelStatus("");
+  } catch (e) {
+    setPainelStatus("Erro: " + (e.data?.detail || e.message), true);
+  }
+}
+
+function renderPainelDetalhe() {
+  const card = $("painelDetalheCard");
+  const body = $("painelDetalheBody");
+  const titulo = $("painelDetalheTitulo");
+  const d = state.painel.detalhe;
+  if (!card || !body || !d) return;
+  const l = d.lancamento || {};
+  const b4 = d.bloco4 || {};
+  const bloco = state.painel.bloco || "geral";
+  titulo.textContent = `Detalhe — ${l.unidade_nome || ""} (${mesCurto(l.referencia_mes) || ""})`;
+  const btnEditar = $("btnPainelEditar");
+  const btnPdf = $("btnPainelPdf");
+  if (btnEditar) { btnEditar.classList.remove("hidden"); btnEditar.onclick = () => editarDoPainel(l.id); }
+  if (btnPdf) { btnPdf.classList.remove("hidden"); btnPdf.onclick = () => baixarPdf(l.id); }
+
+  const resumo = `
+    <div class="row g-2 mb-3">
+      <div class="col-md-3"><div class="small text-muted">ID</div><div class="fw-semibold">${esc(l.legacy_id || l.id || "")}</div></div>
+      <div class="col-md-3"><div class="small text-muted">Autor</div><div>${esc(l.autor_email || "")}</div></div>
+      <div class="col-md-3"><div class="small text-muted">Parecer / Classificação</div><div>${esc(l.parecer_codigo || "—")} / ${esc(l.classificacao || "—")}</div></div>
+      <div class="col-md-3"><div class="small text-muted">Atualização</div><div>${esc((l.atualizado_em || l.criado_em || "").slice(0,16))}</div></div>
+    </div>`;
+
+  const secPessoal = `
+    <h6 class="section-title">4.1 Pessoal</h6>
+    <div class="small mb-2">Ocupados: <strong>${esc(b4.postos_ocupados ?? "—")}</strong> / ${esc(b4.postos_total ?? "—")} (${esc(pctFracao(b4.postos_pct))})</div>
+    <div class="table-wrap"><table class="table table-sm table-bordered"><thead><tr><th>Posto</th><th>Ocupado</th><th>Desempenho</th><th>Licença médica</th></tr></thead>
+    <tbody>${(d.postos || []).map((p) => `<tr><td>${esc(p.posto_nome || p.nome || "")}</td><td>${p.ocupado ? "Sim" : "Não"}</td><td>${esc(p.desempenho || "—")}</td><td>${esc(p.licenca_medica ?? "—")}</td></tr>`).join("") || '<tr><td colspan="4" class="text-muted">Sem postos.</td></tr>'}</tbody></table></div>`;
+
+  const secOper = `
+    <h6 class="section-title">4.2 Operacional</h6>
+    <div class="small mb-2">Lanches: <strong>${esc(b4.lanches_executado ?? "—")}</strong> / ${esc(b4.lanches_previsto ?? "—")} (${esc(pctFracao(b4.lanches_pct))})</div>
+    <div class="small mb-2">Veículos: ${esc(b4.veiculos_detalhe || "—")}</div>
+    <div class="table-wrap"><table class="table table-sm table-bordered"><thead><tr><th>Kit</th><th>Quantitativo</th><th>Conformidade</th><th>%</th><th>Obs.</th></tr></thead>
+    <tbody>${(d.kit || []).map((k) => `<tr><td>${esc(k.item || "")}</td><td>${esc(k.quantitativo ?? "—")}</td><td>${esc(k.conformidade ?? "—")}</td><td>${esc(pctFracao(k.percentual ?? null))}</td><td>${esc(k.obs || "—")}</td></tr>`).join("") || '<tr><td colspan="5" class="text-muted">Sem kit.</td></tr>'}</tbody></table></div>`;
+
+  const secInsumos = `
+    <h6 class="section-title">4.3 Insumos</h6>
+    <div class="small mb-2">Atingimento: <strong>${esc(pctFracao(b4.insumos_percentual))}</strong></div>
+    <div class="table-wrap"><table class="table table-sm table-bordered"><thead><tr><th>Subitem</th><th>Descrição</th><th>Previsto</th><th>Executado</th><th>%</th></tr></thead>
+    <tbody>${(d.insumos || []).map((i) => `<tr><td>${esc(i.subitem || "")}</td><td>${esc(i.descricao || "")}</td><td>${esc(i.previsto ?? "—")}</td><td>${esc(i.executado ?? "—")}</td><td>${esc(pctFracao(i.atingimento ?? null))}</td></tr>`).join("") || '<tr><td colspan="5" class="text-muted">Sem insumos.</td></tr>'}</tbody></table></div>`;
+
+  const secLoc = `
+    <h6 class="section-title">4.4 Locação de Imóveis</h6>
+    <div class="table-wrap"><table class="table table-sm table-bordered"><thead><tr><th>Unidade</th><th>Dias corridos</th><th>Regularização</th><th>Nota</th><th>Data autorizo</th></tr></thead>
+    <tbody>${(d.locacao || []).map((x) => `<tr><td>${esc(x.unidade_locacao || "")}</td><td>${esc(x.dias_corridos ?? "—")}</td><td>${esc(x.controle_regularizacao || "—")}</td><td>${esc(x.nota || "—")}</td><td>${esc(x.data_autorizo || "—")}</td></tr>`).join("") || '<tr><td colspan="5" class="text-muted">Sem locação.</td></tr>'}</tbody></table></div>`;
+
+  let secoes = resumo;
+  if (bloco === "pessoal") secoes += secPessoal;
+  else if (bloco === "operacional") secoes += secOper;
+  else if (bloco === "insumos") secoes += secInsumos;
+  else if (bloco === "locacao") secoes += secLoc;
+  else secoes += secPessoal + secOper + secInsumos + secLoc;
+
+  secoes += `<div class="small text-muted mt-2">Para corrigir valores, clique em <strong>Editar / corrigir registro</strong>. O salvamento altera o registro no banco e fica auditado.</div>`;
+  body.innerHTML = secoes;
+  card.classList.remove("hidden");
+  card.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+async function editarDoPainel(id) {
+  await abrirEdicao(id);
+  showView("lancamentos");
+}
+
+function lancarDoPainel(unidadeId) {
+  state.detail = null;
+  state.editId = null;
+  esconderPdf();
+  if ($("selUnidade")) $("selUnidade").value = String(unidadeId);
+  if ($("inpMes") && state.painel.mes) $("inpMes").value = state.painel.mes;
+  showView("lancamentos");
+  carregarContexto();
+  setFormStatus("Novo lançamento para a unidade selecionada (vindo do Gerenciamento: Área Técnica).");
+}
+
+// ---------------------------------------------------------------------------
 // Eventos e boot
 // ---------------------------------------------------------------------------
 $("btnLogin").onclick = entrar;
@@ -1184,8 +1422,20 @@ $("consultaId").addEventListener("keydown", (e) => { if (e.key === "Enter") cons
 
 const navLanc = $("navLancamentos");
 const navDb = $("navDb");
+const navPainel = $("navPainel");
 if (navLanc) navLanc.onclick = () => showView("lancamentos");
 if (navDb) navDb.onclick = () => showView("db");
+if (navPainel) navPainel.onclick = () => showView("painel");
+const btnPainelCarregar = $("btnPainelCarregar");
+if (btnPainelCarregar) btnPainelCarregar.onclick = () => carregarPainelArea();
+const painelMes = $("painelMes");
+if (painelMes) painelMes.onchange = () => carregarPainelArea();
+const painelBloco = $("painelBloco");
+if (painelBloco) painelBloco.onchange = () => { state.painel.bloco = painelBloco.value; renderPainelResumo(); renderPainelTabela(); if (state.painel.detalhe) renderPainelDetalhe(); };
+const painelBusca = $("painelBusca");
+if (painelBusca) painelBusca.addEventListener("input", () => { state.painel.q = painelBusca.value; renderPainelTabela(); const f=painelLinhasFiltradas().length; setPainelStatus(`${f} unidade(s) no mês ${mesCurto(state.painel.mes)}.`); });
+const btnPainelFechar = $("btnPainelFechar");
+if (btnPainelFechar) btnPainelFechar.onclick = () => { $("painelDetalheCard")?.classList.add("hidden"); state.painel.detalhe=null; state.painel.detalheId=null; };
 const dbTabela = $("dbTabela");
 if (dbTabela) dbTabela.onchange = () => carregarDbTabela(true);
 const btnDbBuscar = $("btnDbBuscar");
